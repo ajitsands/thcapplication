@@ -14,53 +14,56 @@
                     var v_btn_contract_add = $('#btn_contract_type_add').ladda(); 
                     
                     function getYearlyAmount(currentAmonut, dateRange){
+                        var parsedAmount = parseFloat(currentAmonut);
+                        if (isNaN(parsedAmount) || !dateRange || dateRange.indexOf("-") === -1) {
+                            $('#txt_total_amc_amount').val('');
+                            return;
+                        }
                         var splitWoleDate = dateRange.split("-");
-                        var startDate =  new Date(splitWoleDate[0]);
-                        var endDate =  new Date(splitWoleDate[1]); 
-                        var monthsDifference = (endDate.getFullYear() - startDate.getFullYear()) * 12 + (endDate.getMonth() - startDate.getMonth());
-                        if (endDate.getDate() < startDate.getDate()) {
+                        var startDate =  new Date($.trim(splitWoleDate[0]));
+                        var endDate =  new Date($.trim(splitWoleDate[1]));
+                        if (isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+                            $('#txt_total_amc_amount').val('');
+                            return;
+                        }
+                        var inclusiveEnd = new Date(endDate.getFullYear(), endDate.getMonth(), endDate.getDate() + 1);
+                        var monthsDifference = (inclusiveEnd.getFullYear() - startDate.getFullYear()) * 12 + (inclusiveEnd.getMonth() - startDate.getMonth());
+                        if (inclusiveEnd.getDate() < startDate.getDate()) {
                             monthsDifference--;
                         }
-                        var TotalAmc = parseFloat(currentAmonut/12)*monthsDifference;
+                        var TotalAmc = (parsedAmount / 12) * monthsDifference;
                         TotalAmc = TotalAmc.toFixed(3);
                         $('#txt_total_amc_amount').val(TotalAmc);
                     }
                     
                     $('.applyBtn').click(function(){
-                        $("#txt_amc_amount, #txt_total_amc_amount").val('');   
+                        $("#txt_amc_amount, #txt_total_amc_amount, #txt_amc_vat_amount, #txt_total_payable_amount").val('');   
                     });
                     
-                    $('#txt_amc_amount').keyup(function(){
+                    $('#txt_amc_amount').on('keyup change', function(){
                         var currAmnt = $("#txt_amc_amount").val();
                         var dateRange = $("#txt_amc_start_end_date").val();
                         getYearlyAmount(currAmnt, dateRange);
-                    });
-                    
-                    $('#txt_amc_amount').change(function (e) {
-                         //getYearlyAmount();
-                         CalculateVatAmount();  
+                        CalculateVatAmount();
                     });
                         
-                    $('#txt_vat_percentage').change(function (e) {
-                         CalculateVatAmount();
-                          
-                        });
+                    $('#txt_vat_percentage').on('keyup change', function () {
+                        CalculateVatAmount();
+                    });
                     function CalculateVatAmount()
                         {
-                            var v_amc_amount = $("#txt_total_amc_amount").val();
-                            var v_amc_vat_percentage = $("#txt_vat_percentage").val();
-                            var vat_per=parseFloat(v_amc_vat_percentage)/100;
-                            var v_vat_amount= v_amc_amount * vat_per;
+                            var v_amc_amount = parseFloat($("#txt_total_amc_amount").val());
+                            var v_amc_vat_percentage = parseFloat($("#txt_vat_percentage").val());
+                            if (isNaN(v_amc_amount)) {
+                                $("#txt_amc_vat_amount").val('');
+                                $("#txt_total_payable_amount").val('');
+                                return;
+                            }
+                            var vat_per = isNaN(v_amc_vat_percentage) ? 0 : v_amc_vat_percentage / 100;
+                            var v_vat_amount = v_amc_amount * vat_per;
                             
-                            if(isNaN(v_vat_amount))
-                                {
-                                     $("#txt_amc_vat_amount").val(0);
-                                }
-                            else
-                                {
-                                     $("#txt_amc_vat_amount").val(v_vat_amount);
-                                }
-                       
+                            $("#txt_amc_vat_amount").val(v_vat_amount.toFixed(3));
+                            $("#txt_total_payable_amount").val((v_amc_amount + v_vat_amount).toFixed(3));
                         }
               
                   

@@ -583,8 +583,9 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
 							
 							    var startDate_val =  new Date(data.amc_start_date1);
                                 var endDate_val =  new Date(data.amc_end_date1); 
-                                var monthsDifference = (endDate_val.getFullYear() - startDate_val.getFullYear()) * 12 + (endDate_val.getMonth() - startDate_val.getMonth());
-                                if (endDate_val.getDate() < startDate_val.getDate()) {
+                                var inclusiveEnd_val = new Date(endDate_val.getFullYear(), endDate_val.getMonth(), endDate_val.getDate() + 1);
+                                var monthsDifference = (inclusiveEnd_val.getFullYear() - startDate_val.getFullYear()) * 12 + (inclusiveEnd_val.getMonth() - startDate_val.getMonth());
+                                if (inclusiveEnd_val.getDate() < startDate_val.getDate()) {
                                     monthsDifference--;
                                 }
                                 var TotalAmc = parseFloat(data.amc_amount/12)*monthsDifference;
@@ -593,6 +594,8 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
 							$("#txt_total_amc_amount").val(TotalAmc);  
 							$("#txt_vat_percentage").val(data.amc_vat_perct);
 							$("#txt_amc_vat_amount").val(data.amc_vat_amt);
+							var editVatAmt = parseFloat(data.amc_vat_amt) || 0;
+							$("#txt_total_payable_amount").val((parseFloat(TotalAmc) + editVatAmt).toFixed(3));
 							$("#txt_amc_description").val(data.amc_description);
 							$("#txt_first_attachment_desc").val(data.amc_attachment1_desc);
 							$("#txt_sec_attachment_desc").val(data.amc_attachment2_desc);

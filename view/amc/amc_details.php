@@ -78,7 +78,7 @@
             <fieldset class="mb-3 border p-3 rounded">
                 <legend class="text-uppercase font-size-sm font-weight-bold w-auto px-2" style="color: #333;">Financials & Description</legend>
                 <div class="form-group row">
-                    <div class="col-lg-3 col-md-3 col-sm-6">
+                    <div class="col-lg col-md-4 col-sm-6">
                         <span class="form-text text-muted font-weight-bold">
                             <font color="black">AMC Amount&nbsp;<span style="color: red;">*</span></font>
                         </span>
@@ -86,7 +86,7 @@
                             <input type="text" id="txt_amc_amount" name="amc_amount" class="form-control" placeholder="AMC Amount" onkeypress="return event.charCode == 46 || (event.charCode >= 48 && event.charCode <= 57)" onpaste="return false" autocomplete="off" tabindex="5"/>
                         </div>
                     </div>
-                    <div class="col-lg-3 col-md-3 col-sm-6">
+                    <div class="col-lg col-md-4 col-sm-6">
                         <span class="form-text text-muted font-weight-bold">
                             <font color="black">VAT % &nbsp;<span style="color: red;">*</span></font>
                         </span>
@@ -94,7 +94,7 @@
                             <input type="text" id="txt_vat_percentage" name="vat_percentage" class="form-control" placeholder="VAT %" autocomplete="off" tabindex="6" />
                         </div>
                     </div>
-                    <div class="col-lg-3 col-md-3 col-sm-6">
+                    <div class="col-lg col-md-4 col-sm-6">
                         <span class="form-text text-muted font-weight-bold">
                             <font color="black">VAT Amount&nbsp;<span style="color: red;">*</span></font>
                         </span>
@@ -102,12 +102,20 @@
                             <input type="text" id="txt_amc_vat_amount" name="amc_vat_amount" class="form-control" placeholder="VAT Amount" autocomplete="off" disabled tabindex="7" />
                         </div>
                     </div>
-                    <div class="col-lg-3 col-md-3 col-sm-6">
+                    <div class="col-lg col-md-4 col-sm-6">
                         <span class="form-text text-muted font-weight-bold">
-                            <font color="black">Total AMC Amount&nbsp;<span style="color: red;">*</span></font>
+                            <font color="black">Total AMC (Excl. VAT)&nbsp;<span style="color: red;">*</span></font>
                         </span>
                         <div class="input-group">
-                            <input type="text" id="txt_total_amc_amount" name="total_amc_amount" class="form-control" placeholder="Total AMC Amount" autocomplete="off" tabindex="5" disabled/>
+                            <input type="text" id="txt_total_amc_amount" name="total_amc_amount" class="form-control" placeholder="Total AMC (Excl. VAT)" autocomplete="off" tabindex="5" disabled/>
+                        </div>
+                    </div>
+                    <div class="col-lg col-md-4 col-sm-6">
+                        <span class="form-text text-muted font-weight-bold">
+                            <font color="black">Total Payable (Incl. VAT)</font>
+                        </span>
+                        <div class="input-group">
+                            <input type="text" id="txt_total_payable_amount" name="total_payable_amount" class="form-control font-weight-bold" placeholder="Total Payable (Incl. VAT)" autocomplete="off" disabled/>
                         </div>
                     </div>
                 </div>
