@@ -240,7 +240,7 @@
                                 var v_amc_second_desc=$("#txt_sec_attachment_desc").val();
                                 var v_amc_third_desc=$("#txt_third_attachment_desc").val();
                                 var v_total_amc_amnt = $('#txt_total_amc_amount').val();
-                                var v_total_payable_amt=(parseFloat(v_total_amc_amnt)+parseFloat(v_amc_vat_per_amount));
+                                var v_total_payable_amt = ((parseFloat(v_total_amc_amnt) || 0) + (parseFloat(v_amc_vat_per_amount) || 0)).toFixed(3);
                                 
 
                                 if(v_first_attachment===""||typeof v_first_attachment === "undefined")

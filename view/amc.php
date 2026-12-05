@@ -124,10 +124,10 @@ $OBJ->URLEncode('head=dashboard');
     <script type="text/javascript" charset="utf8" src="https://cdn.datatables.net/buttons/2.1.1/js/buttons.html5.min.js"></script>
 
 	<script src="../httpdocs/spinner/spinner.js"></script>
-	<script src="../httpdocs/user_js/amc.js"></script>
+	<script src="../httpdocs/user_js/amc.js?v=2"></script>
 	<script src="../httpdocs/user_js/amc_asst_service_list.js"></script>
 	<script src="../httpdocs/user_js/amc_schedule_visits.js"></script>
-	<script src="../httpdocs/user_js/amc_list.js"></script>
+	<script src="../httpdocs/user_js/amc_list.js?v=2"></script>
 	<script src="../httpdocs/user_js/amc_add_assets_assign_amc.js"></script>
 
 	<script src="../httpdocs/user_js/login.js"></script>

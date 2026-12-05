@@ -581,21 +581,29 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
 								} 
 							$("#txt_amc_amount").val(data.amc_amount);
 							
+							    var baseAmcAmount = parseFloat(data.amc_amount) || 0;
 							    var startDate_val =  new Date(data.amc_start_date1);
                                 var endDate_val =  new Date(data.amc_end_date1); 
-                                var inclusiveEnd_val = new Date(endDate_val.getFullYear(), endDate_val.getMonth(), endDate_val.getDate() + 1);
-                                var monthsDifference = (inclusiveEnd_val.getFullYear() - startDate_val.getFullYear()) * 12 + (inclusiveEnd_val.getMonth() - startDate_val.getMonth());
-                                if (inclusiveEnd_val.getDate() < startDate_val.getDate()) {
-                                    monthsDifference--;
+                                var TotalAmcNum = baseAmcAmount;
+                                if (!isNaN(startDate_val.getTime()) && !isNaN(endDate_val.getTime())) {
+                                    var inclusiveEnd_val = new Date(endDate_val.getFullYear(), endDate_val.getMonth(), endDate_val.getDate() + 1);
+                                    var monthsDifference = (inclusiveEnd_val.getFullYear() - startDate_val.getFullYear()) * 12 + (inclusiveEnd_val.getMonth() - startDate_val.getMonth());
+                                    if (inclusiveEnd_val.getDate() < startDate_val.getDate()) {
+                                        monthsDifference--;
+                                    }
+                                    TotalAmcNum = (baseAmcAmount / 12) * monthsDifference;
                                 }
-                                var TotalAmc = parseFloat(data.amc_amount/12)*monthsDifference;
-                                TotalAmc = TotalAmc.toFixed(3);
+                                var TotalAmc = TotalAmcNum.toFixed(3);
                                 
 							$("#txt_total_amc_amount").val(TotalAmc);  
-							$("#txt_vat_percentage").val(data.amc_vat_perct);
-							$("#txt_amc_vat_amount").val(data.amc_vat_amt);
-							var editVatAmt = parseFloat(data.amc_vat_amt) || 0;
-							$("#txt_total_payable_amount").val((parseFloat(TotalAmc) + editVatAmt).toFixed(3));
+							var editVatPct = (data.amc_vat_perct !== null && data.amc_vat_perct !== undefined && data.amc_vat_perct !== '') ? data.amc_vat_perct : 0;
+							$("#txt_vat_percentage").val(editVatPct);
+							var editVatAmt = parseFloat(data.amc_vat_amt);
+							if (isNaN(editVatAmt)) {
+							    editVatAmt = TotalAmcNum * ((parseFloat(editVatPct) || 0) / 100);
+							}
+							$("#txt_amc_vat_amount").val(editVatAmt.toFixed(3));
+							$("#txt_total_payable_amount").val((TotalAmcNum + editVatAmt).toFixed(3));
 							$("#txt_amc_description").val(data.amc_description);
 							$("#txt_first_attachment_desc").val(data.amc_attachment1_desc);
 							$("#txt_sec_attachment_desc").val(data.amc_attachment2_desc);
@@ -1096,7 +1104,7 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
 						// v_second_attachment_edit=$("#second_image_name").text();
                         // v_third_attachment_edit=$("#thrid_image_name").text();
 
-						var v_total_payable_amt=(parseFloat(v_total_amc_amnt)+parseFloat(v_amc_vat_per_amount_edit));
+						var v_total_payable_amt = ((parseFloat(v_total_amc_amnt) || 0) + (parseFloat(v_amc_vat_per_amount_edit) || 0)).toFixed(3);
 						
 						if(v_first_attachment_edit==="")
 								{
