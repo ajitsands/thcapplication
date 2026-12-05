@@ -231,6 +231,7 @@
 												<option value="Insurance Policy">Insurance Policy</option>
 												<option value="Contract / Agreement">Contract / Agreement</option>
 												<option value="Educational Certificate">Educational Certificate</option>
+												<option value="Company Asset List">Company Asset List</option>
 												<option value="Other Document">Other Document</option>
 											</select>
 										</div>
