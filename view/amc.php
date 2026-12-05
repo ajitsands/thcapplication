@@ -127,7 +127,7 @@ $OBJ->URLEncode('head=dashboard');
 	<script src="../httpdocs/user_js/amc.js?v=2"></script>
 	<script src="../httpdocs/user_js/amc_asst_service_list.js"></script>
 	<script src="../httpdocs/user_js/amc_schedule_visits.js"></script>
-	<script src="../httpdocs/user_js/amc_list.js?v=2"></script>
+	<script src="../httpdocs/user_js/amc_list.js?v=3"></script>
 	<script src="../httpdocs/user_js/amc_add_assets_assign_amc.js"></script>
 
 	<script src="../httpdocs/user_js/login.js"></script>

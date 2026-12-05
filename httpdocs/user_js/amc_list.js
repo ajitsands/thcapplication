@@ -255,7 +255,22 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
                                  },
                                  { "data": "amc_status",
                                       render: function ( data, type, rows, meta ) {
-                                          if(data=='Active')
+                                          var str_active_status = '';
+                                          var isExpired = false;
+                                          if (data == 'Active' && rows['amc_end_date1']) {
+                                              var now = new Date();
+                                              var todayStr = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+                                              if (rows['amc_end_date1'] < todayStr) {
+                                                  isExpired = true;
+                                              }
+                                          }
+                                          if (type !== 'display') {
+                                              return isExpired ? 'Expired' : data;
+                                          }
+                                          if (isExpired) {
+                                              str_active_status = '<span class="badge badge-danger">Expired</span>';
+                                          }
+                                          else if(data=='Active')
                                           {
                                           str_active_status='<span class="badge badge-success">'+data+'</span>'
                                           }
