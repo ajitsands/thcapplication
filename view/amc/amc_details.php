@@ -80,10 +80,10 @@
                 <div class="form-group row">
                     <div class="col-lg col-md-4 col-sm-6">
                         <span class="form-text text-muted font-weight-bold">
-                            <font color="black">AMC Amount&nbsp;<span style="color: red;">*</span></font>
+                            <font color="black">AMC Amount (Yearly)&nbsp;<span style="color: red;">*</span></font>
                         </span>
                         <div class="input-group">
-                            <input type="text" id="txt_amc_amount" name="amc_amount" class="form-control" placeholder="AMC Amount" onkeypress="return event.charCode == 46 || (event.charCode >= 48 && event.charCode <= 57)" onpaste="return false" autocomplete="off" tabindex="5"/>
+                            <input type="text" id="txt_amc_amount" name="amc_amount" class="form-control" placeholder="AMC Amount (Yearly)" onkeypress="return event.charCode == 46 || (event.charCode >= 48 && event.charCode <= 57)" onpaste="return false" autocomplete="off" tabindex="5"/>
                         </div>
                     </div>
                     <div class="col-lg col-md-4 col-sm-6">

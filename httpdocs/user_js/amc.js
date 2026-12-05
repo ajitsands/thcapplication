@@ -36,15 +36,24 @@
                         $('#txt_total_amc_amount').val(TotalAmc);
                     }
                     
-                    $('.applyBtn').click(function(){
-                        $("#txt_amc_amount, #txt_total_amc_amount, #txt_amc_vat_amount, #txt_total_payable_amount").val('');   
+                    function recalculateAmcTotals(dateRangeOverride) {
+                        var currAmnt = $("#txt_amc_amount").val();
+                        var dateRange = dateRangeOverride || $("#txt_amc_start_end_date").val();
+                        getYearlyAmount(currAmnt, dateRange);
+                        CalculateVatAmount();
+                    }
+
+                    $('#txt_amc_start_end_date').on('apply.daterangepicker', function(ev, picker) {
+                        var rangeStr = picker.startDate.format('MM/DD/YYYY') + ' - ' + picker.endDate.format('MM/DD/YYYY');
+                        recalculateAmcTotals(rangeStr);
+                    });
+
+                    $('#txt_amc_start_end_date').on('change keyup', function() {
+                        recalculateAmcTotals();
                     });
                     
                     $('#txt_amc_amount').on('keyup change', function(){
-                        var currAmnt = $("#txt_amc_amount").val();
-                        var dateRange = $("#txt_amc_start_end_date").val();
-                        getYearlyAmount(currAmnt, dateRange);
-                        CalculateVatAmount();
+                        recalculateAmcTotals();
                     });
                         
                     $('#txt_vat_percentage').on('keyup change', function () {
