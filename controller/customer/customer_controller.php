@@ -131,32 +131,7 @@ class customerController
             break;
          
             case 'add_customer':
-                 if ($this->varModelObj->ReturnCountValue($var[7])==0)
-                    {
-                        if($this->cpr_cr_number!="")
-                        {
-                           if ($this->varModelObj->ReturnCountValue($var[8])==0)
-                            {
-                             
-                                $this->inserted_id =  $this->varModelObj->AddToTable($var[1]);
-                                
-                            }
-                            else{
-                                echo 'CPR/CR No - '.$this->cpr_cr_number." -  already exists...!";
-                            } 
-                        }
-                        else
-                        {
-                             $this->inserted_id =  $this->varModelObj->AddToTable($var[1]);
-                        }
-                        
-                      
-                    }
-                    else
-                    {
-                        echo 'Contact No - '.$this->customer_number." -  already exists...!";
-                    }
-               
+                $this->inserted_id = $this->varModelObj->AddToTable($var[1]);
             break;
 		   
          
@@ -179,24 +154,7 @@ class customerController
             
 			
 			case 'update_customer':
-               if ($this->varModelObj->ReturnCountValue($var[9])==0)
-                    {
-                        if ($this->varModelObj->ReturnCountValue($var[10])==0)
-                        {
-                         
-                             $this->varModelObj->UpdateTable($var[3]);
-                            
-                        }
-                        else{
-                            echo 'CPR/CR No - '.$this->cpr_cr_number." -  already exists...!";
-                        }
-                      
-                    }
-                    else
-                    {
-                        echo 'Contact No - '.$this->customer_number." -  already exists...!";
-                    }
-               
+                $this->varModelObj->UpdateTable($var[3]);
             break;
 			
 			case 'update_customer_code':

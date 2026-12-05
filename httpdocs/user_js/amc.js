@@ -300,6 +300,17 @@
                          // $("#add_new_customer_amc").show();
                             $('#add_new_customer_amc').modal('show');
                       });
+
+                      $("#sel_cpr_cr_type").change(function(){
+                          if ($(this).val() === 'NA') {
+                              $("#txt_cpr_cr_number").val('NA').prop('disabled', true);
+                          } else {
+                              if ($("#txt_cpr_cr_number").val() === 'NA') {
+                                  $("#txt_cpr_cr_number").val('');
+                              }
+                              $("#txt_cpr_cr_number").prop('disabled', false);
+                          }
+                      });
                         
 						//Add customer Details
 				v_btn_customer_add.click(function(){
@@ -312,12 +323,18 @@
 					var v_customer_location=$("#txt_customer_location").val();                   
                     var v_contact_person=$("#txt_contact_person").val();
                     var v_contact_person_number=$("#txt_contact_person_number").val();
+                    var v_cpr_cr_type=$("#sel_cpr_cr_type").val() || 'CPR';
                     var v_cpr_cr_number=$("#txt_cpr_cr_number").val();
+                    if (v_cpr_cr_type === 'NA') {
+                        v_cpr_cr_number = 'NA';
+                    } else if ($.trim(v_cpr_cr_number) !== '' && !/^(CPR|CR)\s*:/i.test($.trim(v_cpr_cr_number))) {
+                        v_cpr_cr_number = v_cpr_cr_type + ': ' + $.trim(v_cpr_cr_number);
+                    }
                     var v_vat_number=$("#txt_vat_number").val();					
                     var v_customer_address=$("#txt_customer_address").val();
 					var v_description=$("#txt_description").val();
 					
-                    if($.trim(v_customer_name)==""|| v_customer_contact_no === ""||$.trim(v_customer_po_box)==""||$.trim(v_customer_location)==""||$.trim(v_cpr_cr_number)=="")
+                    if($.trim(v_customer_name)==""|| $.trim(v_customer_contact_no) === ""||$.trim(v_customer_po_box)==""||$.trim(v_customer_location)==""||(v_cpr_cr_type !== 'NA' && $.trim(v_cpr_cr_number)==""))
                     
                     {
                         swal("Warning","Please provide all the details ....", "warning");
@@ -453,7 +470,8 @@
 					$("#txt_customer_location").val('');
                     $("#txt_contact_person").val('');
                     $("#txt_contact_person_number").val('');
-			        $("#txt_cpr_cr_number").val('');
+			        $("#sel_cpr_cr_type").val('CPR');
+			        $("#txt_cpr_cr_number").val('').prop('disabled', false);
                     $("#txt_vat_number").val('');			
                     $("#txt_customer_address").val('');
 				    $("#txt_description").val('');

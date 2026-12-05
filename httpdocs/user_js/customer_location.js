@@ -666,43 +666,19 @@ $('#modal_customer_add').on('shown.bs.modal', function () {
 
 });
                  
-				// Check if customer contact number already exists
 				$('#txt_customer_contact_no').blur(function() {
 					var v_customer_contact_no = $.trim($("#txt_customer_contact_no").val());
 					$("#txt_contact_person_number").val(v_customer_contact_no);
-					if(v_customer_contact_no != "")
-					{
-						$.post("../controller/customer/customer_controller.php", {action:'check_contact_person_number', v_customer_contact_no:v_customer_contact_no}, function(result, status) { 
-							try {
-								var obj = jQuery.parseJSON(result);
-								var count = (obj && obj.data) ? obj.data.length : (Array.isArray(obj) ? obj.length : 0);
-								if(count > 0)
-								{
-									swal("Warning", "Customer contact number already exists", "warning");
-									$("#txt_customer_contact_no").val('');
-									$("#txt_contact_person_number").val('');
-								}
-							} catch(e) {}
-						});
-					}
 				});
-				
-				// Check if CPR/CR number already exists
-				$("#txt_cpr_cr_number").blur(function(){
-					var v_cpr_cr_number = $.trim($("#txt_cpr_cr_number").val());
-					if(v_cpr_cr_number != "")
-					{
-						$.post("../controller/customer/customer_controller.php", {action:'check_cpr_cr_number', v_cpr_cr_number:v_cpr_cr_number}, function(result, status) { 
-							try {
-								var obj = jQuery.parseJSON(result);
-								var count = (obj && obj.data) ? obj.data.length : (Array.isArray(obj) ? obj.length : 0);
-								if(count > 0)
-								{
-									swal("Warning", "CPR/CR number already exists", "warning");
-									$("#txt_cpr_cr_number").val('');
-								}
-							} catch(e) {}
-						});
+
+				$("#sel_cpr_cr_type").change(function(){
+					if ($(this).val() === 'NA') {
+						$("#txt_cpr_cr_number").val('NA').prop('disabled', true);
+					} else {
+						if ($("#txt_cpr_cr_number").val() === 'NA') {
+							$("#txt_cpr_cr_number").val('');
+						}
+						$("#txt_cpr_cr_number").prop('disabled', false);
 					}
 				});
 				

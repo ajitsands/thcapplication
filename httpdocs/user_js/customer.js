@@ -41,43 +41,14 @@ $(document).ready(function(){
                     });*/
   
 			
-				// to check whether the customer contact number is unique
-				$('#txt_customer_contact_no').blur(function() {
-					var v_customer_contact_no = $.trim($("#txt_customer_contact_no").val());
-					$("#txt_contact_person_number").val(v_customer_contact_no);
-					if(v_customer_contact_no != "")
-					{
-						$.post("../controller/customer/customer_controller.php", {action:'check_contact_person_number', v_customer_contact_no:v_customer_contact_no}, function(result, status) { 
-							try {
-								var obj = jQuery.parseJSON(result);
-								var count = (obj && obj.data) ? obj.data.length : (Array.isArray(obj) ? obj.length : 0);
-								if(count > 0)
-								{
-									swal("Warning", "Customer Contact Number already exists", "warning");
-									$("#txt_customer_contact_no").val('');
-									$("#txt_contact_person_number").val('');
-								}
-							} catch(e) {}
-						});
-					}
-				});
-			
-				// to check whether the cpr/cr number is unique
- 				$("#txt_cpr_cr_number").blur(function(){
-					var v_cpr_cr_number = $.trim($("#txt_cpr_cr_number").val());
-					if(v_cpr_cr_number != "")
-					{
-						$.post("../controller/customer/customer_controller.php", {action:'check_cpr_cr_number', v_cpr_cr_number:v_cpr_cr_number}, function(result, status) { 
-							try {
-								var obj = jQuery.parseJSON(result);
-								var count = (obj && obj.data) ? obj.data.length : (Array.isArray(obj) ? obj.length : 0);
-								if(count > 0)
-								{
-									swal("Warning", "CPR/CR Number already exists", "warning");
-									$("#txt_cpr_cr_number").val('');
-								}
-							} catch(e) {}
-						});
+				$("#sel_cpr_cr_type").change(function(){
+					if ($(this).val() === 'NA') {
+						$("#txt_cpr_cr_number").val('NA').prop('disabled', true);
+					} else {
+						if ($("#txt_cpr_cr_number").val() === 'NA') {
+							$("#txt_cpr_cr_number").val('');
+						}
+						$("#txt_cpr_cr_number").prop('disabled', false);
 					}
 				});
 			 
@@ -110,7 +81,13 @@ $(document).ready(function(){
 				    var v_alternate_contact_no=$("#txt_alternate_contact_no").val();
                     var v_contact_person=$("#txt_contact_person").val();
                     var v_contact_person_number=$("#txt_contact_person_number").val();
+                    var v_cpr_cr_type=$("#sel_cpr_cr_type").val() || 'CPR';
                     var v_cpr_cr_number=$("#txt_cpr_cr_number").val();
+                    if (v_cpr_cr_type === 'NA') {
+                        v_cpr_cr_number = 'NA';
+                    } else if ($.trim(v_cpr_cr_number) !== '' && !/^(CPR|CR)\s*:/i.test($.trim(v_cpr_cr_number))) {
+                        v_cpr_cr_number = v_cpr_cr_type + ': ' + $.trim(v_cpr_cr_number);
+                    }
                     var v_vat_number=$("#txt_vat_number").val();					
                     var v_customer_address=$("#txt_customer_address").val();
 					var v_description=$("#txt_description").val();
@@ -535,7 +512,20 @@ $(document).ready(function(){
                                 $("#txt_customer_location").val(custmr_data.customer_location);
                                 $("#txt_contact_person").val(custmr_data.customer_contact_person_name);
                                 $("#txt_contact_person_number").val(custmr_data.customer_contact_person_no);
-                                $("#txt_cpr_cr_number").val(custmr_data.customer_cpr_cr_no);
+                                var rawCpr = $.trim(custmr_data.customer_cpr_cr_no || '');
+                                if (rawCpr.toUpperCase() === 'NA') {
+                                    $("#sel_cpr_cr_type").val('NA');
+                                    $("#txt_cpr_cr_number").val('NA').prop('disabled', true);
+                                } else if (/^CR\s*:/i.test(rawCpr)) {
+                                    $("#sel_cpr_cr_type").val('CR');
+                                    $("#txt_cpr_cr_number").val(rawCpr.replace(/^CR\s*:\s*/i, '')).prop('disabled', false);
+                                } else if (/^CPR\s*:/i.test(rawCpr)) {
+                                    $("#sel_cpr_cr_type").val('CPR');
+                                    $("#txt_cpr_cr_number").val(rawCpr.replace(/^CPR\s*:\s*/i, '')).prop('disabled', false);
+                                } else {
+                                    $("#sel_cpr_cr_type").val('CPR');
+                                    $("#txt_cpr_cr_number").val(rawCpr).prop('disabled', false);
+                                }
                                 $("#txt_vat_number").val(custmr_data.customer_vat_no);
                                 $("#txt_customer_address").val(custmr_data.customer_address);
 								$("#txt_description").val(custmr_data.customer_description);
@@ -779,7 +769,13 @@ $(document).ready(function(){
                     var v_contact_person=$("#txt_contact_person").val();
                     var v_contact_person_number=$("#txt_contact_person_number").val();
 					var v_alternate_contact_no=$("#txt_alternate_contact_no").val();
+                    var v_cpr_cr_type=$("#sel_cpr_cr_type").val() || 'CPR';
                     var v_cpr_cr_number=$("#txt_cpr_cr_number").val();
+                    if (v_cpr_cr_type === 'NA') {
+                        v_cpr_cr_number = 'NA';
+                    } else if ($.trim(v_cpr_cr_number) !== '' && !/^(CPR|CR)\s*:/i.test($.trim(v_cpr_cr_number))) {
+                        v_cpr_cr_number = v_cpr_cr_type + ': ' + $.trim(v_cpr_cr_number);
+                    }
                     var v_vat_number=$("#txt_vat_number").val();
 					
                     var v_customer_address=$("#txt_customer_address").val();
@@ -889,7 +885,8 @@ $(document).ready(function(){
                     $("#txt_contact_person").val('');
                     $("#txt_contact_person_number").val('');
 								
-                    $("#txt_cpr_cr_number").val('');
+                    $("#sel_cpr_cr_type").val('CPR');
+                    $("#txt_cpr_cr_number").val('').prop('disabled', false);
                     $("#txt_vat_number").val('');
 								
                     $("#txt_customer_address").val('');
