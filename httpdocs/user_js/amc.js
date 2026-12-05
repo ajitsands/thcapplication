@@ -44,8 +44,16 @@
                     }
 
                     $('#txt_amc_start_end_date').on('apply.daterangepicker', function(ev, picker) {
-                        var rangeStr = picker.startDate.format('MM/DD/YYYY') + ' - ' + picker.endDate.format('MM/DD/YYYY');
+                        var rangeStr = (picker && picker.startDate && picker.endDate)
+                            ? picker.startDate.format('MM/DD/YYYY') + ' - ' + picker.endDate.format('MM/DD/YYYY')
+                            : $("#txt_amc_start_end_date").val();
                         recalculateAmcTotals(rangeStr);
+                    });
+
+                    $(document).on('click', '.applyBtn', function() {
+                        setTimeout(function() {
+                            recalculateAmcTotals();
+                        }, 50);
                     });
 
                     $('#txt_amc_start_end_date').on('change keyup', function() {
