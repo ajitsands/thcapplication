@@ -1491,6 +1491,7 @@
             vr: st === "Approved",
             ro: (st === "Approved" || st === "Void") && adminUser,
             cm: st === "Approved",
+            upo: st === "Approved" || st === "Completed",
             rvv: st === "Expired",
             vd: !["Void", "Completed"].includes(st)
         };
@@ -1556,12 +1557,19 @@
                                 <div>
                                     ${H(q.approval_by || q.appr.by)} on ${dmy(q.approval_date || (q.appr && q.appr.on))}${(q.client_po_ref || (q.appr && q.appr.po)) ? ' · ' + H(q.client_po_ref || q.appr.po) : ''}
                                     ${(q.approval_attachment || (q.appr && q.appr.attachment)) ? `
-                                        <div style="margin-top:6px;">
+                                        <div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                                             <a href="../${H(q.approval_attachment || q.appr.attachment)}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#0A4174;color:#ffffff;padding:4px 10px;font-size:11.5px;border-radius:6px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;box-shadow:0 1px 3px rgba(10,65,116,0.25);">
                                                 <i class="icon-attachment mr-1"></i> View PO / Confirmation Doc (${H((q.approval_attachment || q.appr.attachment).split('/').pop())})
                                             </a>
+                                            ${can.upo ? `<button type="button" id="btn_replace_po_inline" class="btn btn-sm" style="padding:3px 8px;font-size:11px;border:1px solid var(--line);background:#fff;border-radius:6px;">Replace Doc</button>` : ''}
                                         </div>
-                                    ` : ''}
+                                    ` : (can.upo ? `
+                                        <div style="margin-top:6px;">
+                                            <button type="button" id="btn_upload_po_inline" class="btn btn-sm font-weight-semibold" style="background:#0A4174;color:#ffffff;padding:4px 10px;font-size:11.5px;border-radius:6px;display:inline-flex;align-items:center;gap:5px;">
+                                                <i class="icon-upload mr-1"></i> Upload PO / Confirmation Doc
+                                            </button>
+                                        </div>
+                                    ` : '')}
                                 </div>
                             ` : ''}
 
@@ -1619,14 +1627,23 @@
                         })}
                     </div>` : ""}
                     
-                    ${can.ap || can.no || can.ro || can.vd ? `
+                    ${can.ap || can.no || can.ro || can.vd || can.upo ? `
                     <div class="card pad">
                         <h2>Client decision & status</h2>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
                             ${can.ap ? `<button class="p" id="ya">${st === "Superseded" ? "Client approved this older revision" : "Mark approved"}</button>` : ""}
                             ${can.no ? '<button class="d" id="no">Mark not approved</button>' : ""}
+                            ${can.upo ? `<button class="p" id="btn_upload_po" style="background:#0A4174;border-color:#0A4174;color:#fff;"><i class="icon-upload mr-1"></i> ${(q.approval_attachment || (q.appr && q.appr.attachment)) ? "Replace PO / Doc" : "Upload PO / Doc"}</button>` : ""}
                             ${can.ro ? `<button id="ro">Reopen ${st === "Void" ? "void quotation" : "approval"} (Admin only)</button>` : ""}
                             ${can.vd ? '<button class="d" id="btn_open_void" style="background:#fee2e2;color:#991b1b;border:1px solid #fca5a5;"><i class="icon-blocked mr-1"></i> Void quotation</button>' : ""}
+                        </div>
+                        <div id="upob" hidden style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px;">
+                            <label style="display:block;margin-bottom:4px;font-weight:600;">Client PO / LPO Reference (optional)</label>
+                            <input id="upo_ref" value="${H(q.client_po_ref || (q.appr && q.appr.po) || "")}" placeholder="Client PO / LPO reference (optional)" style="width:100%;margin-bottom:8px;">
+                            <label style="display:block;margin-bottom:4px;font-weight:600;">PO / Confirmation Document <span style="color:var(--bad);">*</span></label>
+                            <input type="file" id="upo_file" accept=".pdf,.png,.jpg,.jpeg,.gif,.doc,.docx,.xls,.xlsx" style="width:100%;margin-bottom:4px;padding:6px;background:#fff;border:1px solid var(--line);border-radius:6px;">
+                            <small style="display:block;color:var(--mut);margin-bottom:10px;font-size:11.5px;">Allowed: PDF, Images, Word, Excel</small>
+                            <button class="p btn ladda-button" id="cupo" data-style="expand-right" data-spinner-color="#ffffff"><span class="ladda-label">Upload Document</span></button>
                         </div>
                         <div id="apb" hidden style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px;">
                             <label style="display:block;margin-bottom:4px;font-weight:600;">Approved By (Client Contact Name) <span style="color:var(--bad);">*</span></label>
@@ -1677,7 +1694,7 @@
             </div>`;
 
         const showBox = i => {
-            ["apb", "nab", "rob", "vdb"].forEach(x => {
+            ["apb", "nab", "rob", "vdb", "upob"].forEach(x => {
                 const el = $("#" + x);
                 if (el) el.hidden = (x !== i);
             });
@@ -1846,6 +1863,65 @@
         if ($("#no")) $("#no").onclick = () => showBox("nab");
         if ($("#ro")) $("#ro").onclick = () => showBox("rob");
         if ($("#btn_open_void")) $("#btn_open_void").onclick = () => showBox("vdb");
+        const openUploadPoBox = () => {
+            showBox("upob");
+            const box = $("#upob");
+            if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        };
+        if ($("#btn_upload_po")) $("#btn_upload_po").onclick = openUploadPoBox;
+        if ($("#btn_upload_po_inline")) $("#btn_upload_po_inline").onclick = openUploadPoBox;
+        if ($("#btn_replace_po_inline")) $("#btn_replace_po_inline").onclick = openUploadPoBox;
+
+        if ($("#cupo")) {
+            $("#cupo").onclick = () => {
+                const fileInput = $("#upo_file");
+                const file = (fileInput && fileInput.files && fileInput.files[0]) ? fileInput.files[0] : null;
+                if (!file) return toast("Please select a PO / confirmation document to upload");
+                const po = $("#upo_ref") ? $("#upo_ref").value.trim() : "";
+
+                const btnEl = $("#cupo");
+                let laddaInst = createLadda(btnEl);
+                if (laddaInst) laddaInst.start();
+                if (btnEl) btnEl.disabled = true;
+
+                const active = getActiveUserProfile();
+                const fd = new FormData();
+                fd.append("action", "upload_approval_doc");
+                fd.append("id", q.id);
+                fd.append("client_po", po);
+                fd.append("acting_user_code", active.code);
+                fd.append("acting_user_name", active.name);
+                fd.append("acting_user_title", active.title);
+                fd.append("approval_attachment", file);
+
+                fetch(API_URL, { method: "POST", body: fd })
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res && res.status === "success") {
+                            toast(res.message);
+                            apiCall("get_quotations", {}, "GET").then(qRes => {
+                                if (laddaInst) { try { laddaInst.stop(); } catch (e) {} }
+                                if (btnEl) btnEl.disabled = false;
+                                if (qRes && qRes.status === "success" && qRes.quotations) Q = qRes.quotations;
+                                vq(q.id);
+                            }).catch(() => {
+                                if (laddaInst) { try { laddaInst.stop(); } catch (e) {} }
+                                if (btnEl) btnEl.disabled = false;
+                                vq(q.id);
+                            });
+                        } else {
+                            if (laddaInst) { try { laddaInst.stop(); } catch (e) {} }
+                            if (btnEl) btnEl.disabled = false;
+                            toast((res && res.message) || "Failed to upload document");
+                        }
+                    })
+                    .catch(() => {
+                        if (laddaInst) { try { laddaInst.stop(); } catch (e) {} }
+                        if (btnEl) btnEl.disabled = false;
+                        toast("Error uploading document");
+                    });
+            };
+        }
 
         if ($("#ca")) {
             $("#ca").onclick = () => {

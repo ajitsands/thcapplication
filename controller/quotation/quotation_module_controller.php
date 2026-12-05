@@ -670,6 +670,10 @@ class QuotationModuleController
                     $this->markCompleted();
                     break;
 
+                case 'upload_approval_doc':
+                    $this->uploadApprovalDoc();
+                    break;
+
                 case 'revive_quotation':
                     $this->reviveQuotation();
                     break;
@@ -2945,6 +2949,123 @@ class QuotationModuleController
             "completion_by" => $userName,
             "completion_notes" => $notes,
             "completion_attachment" => $attachmentPath
+        ]);
+    }
+
+    private function uploadApprovalDoc()
+    {
+        $id = (int)$this->getInputParam('id', 0);
+        if ($id <= 0) {
+            echo json_encode(["status" => "error", "message" => "Invalid quotation ID"]);
+            return;
+        }
+
+        $qRow = null;
+        $quotes = [];
+        if ($this->isDbConnected) {
+            $qRes = mysqli_query($this->db, "SELECT * FROM tbl_quotations_v2 WHERE id = $id");
+            if ($qRes) $qRow = mysqli_fetch_assoc($qRes);
+        } else {
+            $quotes = $this->getJsonQuotations();
+            foreach ($quotes as $q) {
+                if ($q['id'] == $id) { $qRow = $q; break; }
+            }
+        }
+
+        if (!$qRow) {
+            echo json_encode(["status" => "error", "message" => "Quotation not found"]);
+            return;
+        }
+
+        $currentStatus = $qRow['status'] ?? '';
+        if ($currentStatus !== 'Approved' && $currentStatus !== 'Completed') {
+            echo json_encode(["status" => "error", "message" => "Documents can only be uploaded for Approved or Completed quotations."]);
+            return;
+        }
+
+        $hasPoParam = isset($_POST['client_po']) || isset($_REQUEST['client_po']);
+        $clientPo = $hasPoParam
+            ? trim((string)$this->getInputParam('client_po', ''))
+            : trim((string)($qRow['client_po_ref'] ?? ($qRow['appr']['po'] ?? '')));
+
+        $approvalAttachment = '';
+        if (!empty($_FILES['approval_attachment']['name'])) {
+            $file = $_FILES['approval_attachment'];
+            if ($file['error'] !== UPLOAD_ERR_OK) {
+                echo json_encode(["status" => "error", "message" => "File upload failed (error code: " . (int)$file['error'] . ")."]);
+                return;
+            }
+            $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+            $allowed = ['pdf', 'png', 'jpg', 'jpeg', 'gif', 'doc', 'docx', 'xls', 'xlsx'];
+            if (!in_array($ext, $allowed)) {
+                echo json_encode(["status" => "error", "message" => "Invalid file format. Allowed: PDF, PNG, JPG, GIF, DOC, DOCX, XLS, XLSX"]);
+                return;
+            }
+            $uploadDir = __DIR__ . '/../../uploads/quotation_approvals/';
+            if (!is_dir($uploadDir)) {
+                @mkdir($uploadDir, 0777, true);
+            }
+            $safeName = 'po_' . $id . '_' . time() . '.' . $ext;
+            if (!move_uploaded_file($file['tmp_name'], $uploadDir . $safeName)) {
+                echo json_encode(["status" => "error", "message" => "Failed to save uploaded document."]);
+                return;
+            }
+            $approvalAttachment = 'uploads/quotation_approvals/' . $safeName;
+        } else {
+            echo json_encode(["status" => "error", "message" => "Please select a document to upload."]);
+            return;
+        }
+
+        $curUser = $this->getEffectiveActingUser();
+        $userName = $curUser['name'];
+
+        $activity = json_decode($qRow['activity_json'] ?? '', true);
+        if (!is_array($activity)) {
+            $activity = isset($qRow['activity']) && is_array($qRow['activity']) ? $qRow['activity'] : [];
+        }
+        $logMsg = "Uploaded PO / Confirmation Doc (" . basename($approvalAttachment) . ")" . ($clientPo !== '' ? " [PO: " . $clientPo . "]" : "");
+        $activity[] = ["d" => date('Y-m-d H:i:s'), "u" => $userName, "t" => $logMsg];
+        $actJson = json_encode($activity);
+
+        if ($this->isDbConnected) {
+            $escPo = mysqli_real_escape_string($this->db, $clientPo);
+            $escAtt = mysqli_real_escape_string($this->db, $approvalAttachment);
+            $escAct = mysqli_real_escape_string($this->db, $actJson);
+
+            $upd = mysqli_query($this->db, "UPDATE tbl_quotations_v2 SET
+                client_po_ref = '$escPo',
+                approval_attachment = '$escAtt',
+                activity_json = '$escAct'
+                WHERE id = $id");
+
+            if (!$upd) {
+                echo json_encode(["status" => "error", "message" => "Failed to update quotation: " . mysqli_error($this->db)]);
+                return;
+            }
+        } else {
+            foreach ($quotes as &$q) {
+                if ($q['id'] == $id) {
+                    $q['client_po_ref'] = $clientPo;
+                    $q['approval_attachment'] = $approvalAttachment;
+                    if (!isset($q['appr']) || !is_array($q['appr'])) {
+                        $q['appr'] = [];
+                    }
+                    $q['appr']['po'] = $clientPo;
+                    $q['appr']['attachment'] = $approvalAttachment;
+                    $q['activity'] = $activity;
+                    break;
+                }
+            }
+            unset($q);
+            $this->saveJsonQuotations($quotes);
+        }
+
+        echo json_encode([
+            "status" => "success",
+            "message" => "PO / Confirmation document uploaded successfully.",
+            "id" => $id,
+            "client_po_ref" => $clientPo,
+            "approval_attachment" => $approvalAttachment
         ]);
     }
 
