@@ -1680,14 +1680,14 @@ $(document).ready(function(){
         $box.html(html).show();
     }
 
-    $('#btn_download_emp_template').on('click', function() {
+    $(document).on('click', '#btn_download_emp_template', function() {
         var csv = 'employee_code,employee_name,employee_password,employee_contact_no,employee_email_id,employee_address,joining_date,cpr_no,cpr_expiry_date,passport_no,visa_validity_on,blood_group,native_number,native_address,visa_type,is_driving_license,employee_type_name,technician_type,expertise_names,passport_file,cpr_file,visa_file,company_asset_list_file,company_asset_list_remarks\n' +
             '"","Ali Hassan","12345","33112233","ali@example.com","Manama, Bahrain","2026-01-15","900102345","2028-05-20","P1234567","2027-12-31","O+","919876543210","Kerala, India","Residence Permit","Yes","Technician","Floating","AC|Electrical","900102345_passport.pdf","900102345_cpr.pdf","900102345_visa.pdf","900102345_assets.pdf","Laptop + Toolbag"\n' +
             '"CG-THC-0042","Sara Ahmed","","33445566","","","","","","","","","","","","","","","CG-THC-0042_passport.pdf","CG-THC-0042_cpr.pdf","","CG-THC-0042_assets.pdf","SIM + ID Card"\n';
         downloadCsvTemplate('employees_import_template.csv', csv);
     });
 
-    $('#btn_download_att_template').on('click', function() {
+    $(document).on('click', '#btn_download_att_template', function() {
         var csv = 'employee_code,document_type,expiry_date,file_name,remarks\n' +
             '"CG-THC-0042","Passport","2030-05-20","CG-THC-0042_passport.pdf","Passport copy"\n' +
             '"CG-THC-0042","CPR Card","2028-08-15","CG-THC-0042_cpr.pdf","CPR front/back"\n' +
@@ -1745,11 +1745,11 @@ $(document).ready(function(){
         });
     }
 
-    $('#btn_validate_bulk_emp').on('click', function() {
+    $(document).on('click', '#btn_validate_bulk_emp', function() {
         submitBulkEmployeeImport(true);
     });
 
-    $('#form_bulk_import_employees').on('submit', function(e) {
+    $(document).on('submit', '#form_bulk_import_employees', function(e) {
         e.preventDefault();
         submitBulkEmployeeImport(false);
     });
@@ -1799,11 +1799,11 @@ $(document).ready(function(){
         });
     }
 
-    $('#btn_validate_bulk_att').on('click', function() {
+    $(document).on('click', '#btn_validate_bulk_att', function() {
         submitBulkAttachmentUpload(true);
     });
 
-    $('#form_bulk_employee_attachments').on('submit', function(e) {
+    $(document).on('submit', '#form_bulk_employee_attachments', function(e) {
         e.preventDefault();
         submitBulkAttachmentUpload(false);
     });
