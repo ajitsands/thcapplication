@@ -990,12 +990,754 @@ class apartmentController
                 echo json_encode($types);
             break;
              
+            case 'bulk_import_employees':
+                $this->handleBulkImportEmployees();
+            break;
+
+            case 'bulk_import_attachments':
+                $this->handleBulkImportAttachments();
+            break;
+
             default:
              echo 'No Action Found...!';
              break;
             
         }
 
+    }
+
+    private function parseCsvUpload($tmpPath)
+    {
+        $handle = @fopen($tmpPath, 'r');
+        if (!$handle) {
+            return ['error' => 'Unable to open uploaded CSV file.'];
+        }
+        $headers = fgetcsv($handle);
+        if (!$headers || count($headers) === 0) {
+            fclose($handle);
+            return ['error' => 'CSV file is empty or missing header row.'];
+        }
+        $headers[0] = preg_replace('/^\xEF\xBB\xBF/', '', $headers[0]);
+        $headers = array_map(function($h) {
+            return strtolower(trim((string)$h));
+        }, $headers);
+
+        $rows = [];
+        $lineNum = 1;
+        while (($raw = fgetcsv($handle)) !== false) {
+            $lineNum++;
+            $nonEmpty = false;
+            foreach ($raw as $cell) {
+                if (trim((string)$cell) !== '') {
+                    $nonEmpty = true;
+                    break;
+                }
+            }
+            if (!$nonEmpty) {
+                continue;
+            }
+            $assoc = [];
+            foreach ($headers as $idx => $col) {
+                if ($col !== '') {
+                    $assoc[$col] = isset($raw[$idx]) ? trim((string)$raw[$idx]) : '';
+                }
+            }
+            $rows[] = ['line' => $lineNum, 'data' => $assoc];
+        }
+        fclose($handle);
+        return ['headers' => $headers, 'rows' => $rows];
+    }
+
+    private function normalizeImportDate($val)
+    {
+        $val = trim((string)$val);
+        if ($val === '' || $val === '0000-00-00' || strtoupper($val) === 'NA') {
+            return null;
+        }
+        $formats = ['Y-m-d', 'd/m/Y', 'd-m-Y', 'm/d/Y', 'Y/m/d'];
+        foreach ($formats as $fmt) {
+            $dt = DateTime::createFromFormat($fmt, $val);
+            if ($dt && $dt->format($fmt) === $val) {
+                return $dt->format('Y-m-d');
+            }
+        }
+        $ts = strtotime($val);
+        if ($ts !== false) {
+            return date('Y-m-d', $ts);
+        }
+        return false;
+    }
+
+    private function openAndIndexZip($zipPath)
+    {
+        if (!class_exists('ZipArchive')) {
+            return ['error' => 'PHP ZipArchive extension is not enabled on this server.'];
+        }
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            return ['error' => 'Unable to open the uploaded ZIP archive.'];
+        }
+        $indexMap = [];
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            if (substr($name, -1) === '/' || stripos($name, '__MACOSX/') === 0) {
+                continue;
+            }
+            $lowerFull = strtolower(ltrim(str_replace('\\', '/', $name), '/'));
+            $lowerBase = strtolower(basename($lowerFull));
+            $indexMap[$lowerFull] = $i;
+            if (!isset($indexMap[$lowerBase])) {
+                $indexMap[$lowerBase] = $i;
+            }
+        }
+        return ['zip' => $zip, 'map' => $indexMap];
+    }
+
+    private function findZipEntryIndex($zipMap, $fileName)
+    {
+        $clean = strtolower(ltrim(str_replace('\\', '/', trim((string)$fileName)), '/'));
+        if ($clean === '') {
+            return false;
+        }
+        if (isset($zipMap[$clean])) {
+            return $zipMap[$clean];
+        }
+        $base = strtolower(basename($clean));
+        return isset($zipMap[$base]) ? $zipMap[$base] : false;
+    }
+
+    private function ensureEmployeeAttachmentsTable()
+    {
+        @mysqli_query($this->varDBConnection, "CREATE TABLE IF NOT EXISTS `tbl_employee_attachments` (
+          `attachment_id` int(11) NOT NULL AUTO_INCREMENT,
+          `employee_id` int(11) DEFAULT '0',
+          `employee_code` varchar(100) DEFAULT NULL,
+          `document_name` varchar(255) DEFAULT NULL,
+          `expiry_date` date DEFAULT NULL,
+          `file_path` varchar(255) DEFAULT NULL,
+          `original_file_name` varchar(255) DEFAULT NULL,
+          `remarks` text,
+          `status` varchar(20) DEFAULT 'Active',
+          `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (`attachment_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8");
+    }
+
+    private function saveZipEntryAsAttachment($zip, $entryIdx, $empId, $empCode, $docName, $expiryDate, $remarks, $origFileName)
+    {
+        $conn = $this->varDBConnection;
+        $allowedExt = ['pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx'];
+        $entryName = $zip->getNameIndex($entryIdx);
+        $baseOrig = basename($origFileName !== '' ? $origFileName : $entryName);
+        $ext = strtolower(pathinfo($baseOrig, PATHINFO_EXTENSION));
+        if (!in_array($ext, $allowedExt, true)) {
+            return ['ok' => false, 'error' => "Unsupported file extension '.$ext' for '$baseOrig'"];
+        }
+
+        $uploadDir = __DIR__ . '/../../view/uploads/employee_documents/';
+        if (!file_exists($uploadDir)) {
+            mkdir($uploadDir, 0777, true);
+        }
+
+        $newFileName = 'emp_doc_' . $empId . '_' . str_replace('.', '', uniqid('', true)) . '.' . $ext;
+        $targetFile = $uploadDir . $newFileName;
+        $relFilePath = 'uploads/employee_documents/' . $newFileName;
+
+        $stream = $zip->getStream($entryName);
+        if (!$stream) {
+            return ['ok' => false, 'error' => "Failed to read '$baseOrig' from ZIP archive."];
+        }
+        $out = @fopen($targetFile, 'wb');
+        if (!$out) {
+            fclose($stream);
+            return ['ok' => false, 'error' => "Failed to write '$newFileName' to uploads directory."];
+        }
+        stream_copy_to_stream($stream, $out);
+        fclose($stream);
+        fclose($out);
+
+        $this->ensureEmployeeAttachmentsTable();
+
+        $empCodeEsc = mysqli_real_escape_string($conn, $empCode);
+        $docNameEsc = mysqli_real_escape_string($conn, $docName);
+        $remarksEsc = mysqli_real_escape_string($conn, $remarks);
+        $origNameEsc = mysqli_real_escape_string($conn, $baseOrig);
+        $expDateSql = ($expiryDate && $expiryDate !== '1970-01-01' && $expiryDate !== '0000-00-00')
+            ? "'" . mysqli_real_escape_string($conn, $expiryDate) . "'"
+            : "NULL";
+
+        $chkPlaceholder = mysqli_query($conn, "SELECT attachment_id FROM `tbl_employee_attachments` WHERE `employee_id` = '$empId' AND `document_name` = '$docNameEsc' AND (`file_path` IS NULL OR `file_path` = '') AND `status` = 'Active' ORDER BY `attachment_id` ASC LIMIT 1");
+        if ($chkPlaceholder && mysqli_num_rows($chkPlaceholder) > 0) {
+            $rowP = mysqli_fetch_assoc($chkPlaceholder);
+            $pid = intval($rowP['attachment_id']);
+            $sqlQuery = "UPDATE `tbl_employee_attachments` SET 
+                `expiry_date` = COALESCE($expDateSql, expiry_date),
+                `file_path` = '$relFilePath',
+                `original_file_name` = '$origNameEsc',
+                `remarks` = CASE WHEN '$remarksEsc' != '' THEN '$remarksEsc' ELSE remarks END,
+                `created_at` = NOW()
+            WHERE `attachment_id` = '$pid'";
+        } else {
+            $sqlQuery = "INSERT INTO `tbl_employee_attachments` (`employee_id`, `employee_code`, `document_name`, `expiry_date`, `file_path`, `original_file_name`, `remarks`, `status`, `created_at`) VALUES ('$empId', '$empCodeEsc', '$docNameEsc', $expDateSql, '$relFilePath', '$origNameEsc', '$remarksEsc', 'Active', NOW())";
+        }
+
+        if (!mysqli_query($conn, $sqlQuery)) {
+            return ['ok' => false, 'error' => mysqli_error($conn)];
+        }
+
+        if ($expiryDate && $expiryDate !== '1970-01-01' && $expiryDate !== '0000-00-00') {
+            $expDateEmp = mysqli_real_escape_string($conn, $expiryDate);
+            if ($docName === 'CPR Card' || stripos($docName, 'CPR') !== false) {
+                mysqli_query($conn, "UPDATE `tbl_employees` SET `cpr_expiry_date` = '$expDateEmp' WHERE `employee_id` = '$empId'");
+            } else if ($docName === 'Visa / Work Permit' || stripos($docName, 'Visa') !== false) {
+                mysqli_query($conn, "UPDATE `tbl_employees` SET `visa_validity_on` = '$expDateEmp' WHERE `employee_id` = '$empId'");
+            }
+        }
+
+        return ['ok' => true];
+    }
+
+    private function handleBulkImportEmployees()
+    {
+        header('Content-Type: application/json');
+        $conn = $this->varDBConnection;
+        $dryRun = isset($_POST['dry_run']) && $_POST['dry_run'] == '1';
+
+        if (!isset($_FILES['csv_file']) || $_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
+            $errCode = $_FILES['csv_file']['error'] ?? UPLOAD_ERR_NO_FILE;
+            echo json_encode(['status' => 'error', 'message' => $this->formatUploadError('CSV file', $errCode)]);
+            return;
+        }
+
+        $parsed = $this->parseCsvUpload($_FILES['csv_file']['tmp_name']);
+        if (isset($parsed['error'])) {
+            echo json_encode(['status' => 'error', 'message' => $parsed['error']]);
+            return;
+        }
+        $rows = $parsed['rows'];
+        if (count($rows) === 0) {
+            echo json_encode(['status' => 'error', 'message' => 'No data rows found in the CSV file.']);
+            return;
+        }
+
+        $zip = null;
+        $zipMap = [];
+        $hasZip = false;
+        if (isset($_FILES['zip_file']) && $_FILES['zip_file']['error'] !== UPLOAD_ERR_NO_FILE) {
+            if ($_FILES['zip_file']['error'] !== UPLOAD_ERR_OK) {
+                echo json_encode(['status' => 'error', 'message' => $this->formatUploadError('ZIP archive', $_FILES['zip_file']['error'])]);
+                return;
+            }
+            if (!empty($_FILES['zip_file']['tmp_name'])) {
+                $hasZip = true;
+                $zipRes = $this->openAndIndexZip($_FILES['zip_file']['tmp_name']);
+                if (isset($zipRes['error'])) {
+                    echo json_encode(['status' => 'error', 'message' => $zipRes['error']]);
+                    return;
+                }
+                $zip = $zipRes['zip'];
+                $zipMap = $zipRes['map'];
+            }
+        }
+
+        // Lookup tables
+        $userTypes = [];
+        $resTypes = mysqli_query($conn, "SELECT user_type_id, user_type_name FROM tbl_user_types WHERE user_type_status = 'Active'");
+        if ($resTypes) {
+            while ($rt = mysqli_fetch_assoc($resTypes)) {
+                $userTypes[strtolower(trim($rt['user_type_name']))] = $rt;
+            }
+        }
+
+        $expertises = [];
+        $resExp = mysqli_query($conn, "SELECT expertise_id, expertise_name FROM tbl_expertise WHERE expertise_status = 'Active'");
+        if ($resExp) {
+            while ($re = mysqli_fetch_assoc($resExp)) {
+                $expertises[strtolower(trim($re['expertise_name']))] = $re;
+            }
+        }
+
+        $existingCprs = [];
+        $resCpr = mysqli_query($conn, "SELECT employee_id, employee_code, employee_name, cpr_no FROM tbl_employees WHERE cpr_no IS NOT NULL AND cpr_no != ''");
+        if ($resCpr) {
+            while ($rc = mysqli_fetch_assoc($resCpr)) {
+                $existingCprs[trim($rc['cpr_no'])] = $rc;
+            }
+        }
+
+        $existingPassports = [];
+        $resPass = mysqli_query($conn, "SELECT employee_id, employee_code, employee_name, passport_no FROM tbl_employees WHERE passport_no IS NOT NULL AND passport_no != ''");
+        if ($resPass) {
+            while ($rp = mysqli_fetch_assoc($resPass)) {
+                $existingPassports[strtoupper(trim($rp['passport_no']))] = $rp;
+            }
+        }
+
+        $existingCodes = [];
+        $resCodes = mysqli_query($conn, "SELECT employee_id, employee_code FROM tbl_employees WHERE employee_code IS NOT NULL AND employee_code != ''");
+        if ($resCodes) {
+            while ($rk = mysqli_fetch_assoc($resCodes)) {
+                $existingCodes[strtoupper(trim($rk['employee_code']))] = intval($rk['employee_id']);
+            }
+        }
+
+        $allowedDocExt = ['pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx'];
+        $docCols = [
+            'passport_file' => 'Passport',
+            'cpr_file' => 'CPR Card',
+            'visa_file' => 'Visa / Work Permit',
+            'company_asset_list_file' => 'Company Asset List'
+        ];
+
+        $errors = [];
+        $duplicates = [];
+        $seenCsvCprs = [];
+        $seenCsvPassports = [];
+        $newCount = 0;
+        $existingCount = 0;
+        $docCount = 0;
+
+        foreach ($rows as $rowObj) {
+            $line = $rowObj['line'];
+            $d = $rowObj['data'];
+            $empCode = trim($d['employee_code'] ?? '');
+            $isExisting = ($empCode !== '');
+
+            if ($isExisting) {
+                $codeKey = strtoupper($empCode);
+                if (!isset($existingCodes[$codeKey])) {
+                    $errors[] = "Row $line: Employee Code '$empCode' not found in live system.";
+                    continue;
+                }
+                $existingCount++;
+            } else {
+                $empName = trim($d['employee_name'] ?? '');
+                $empContact = trim($d['employee_contact_no'] ?? '');
+                $cprNo = trim($d['cpr_no'] ?? '');
+                $passportNo = trim($d['passport_no'] ?? '');
+                $typeName = trim($d['employee_type_name'] ?? '');
+                $techType = trim($d['technician_type'] ?? '');
+
+                if ($empName === '') $errors[] = "Row $line: employee_name is required.";
+                if ($empContact === '') $errors[] = "Row $line: employee_contact_no is required.";
+                if ($cprNo === '') {
+                    $errors[] = "Row $line: cpr_no is required.";
+                } else {
+                    if (isset($existingCprs[$cprNo])) {
+                        $exCpr = $existingCprs[$cprNo];
+                        $errors[] = "Row $line: CPR No '$cprNo' already exists (Employee Code: " . $exCpr['employee_code'] . ").";
+                        $duplicates[] = [
+                            'row' => $line,
+                            'employee_name' => $empName,
+                            'cpr_no' => $cprNo,
+                            'passport_no' => $passportNo,
+                            'reason' => 'CPR already exists in live system',
+                            'existing_code' => $exCpr['employee_code'],
+                            'existing_name' => $exCpr['employee_name']
+                        ];
+                    }
+                    if (isset($seenCsvCprs[$cprNo])) {
+                        $prev = $seenCsvCprs[$cprNo];
+                        $errors[] = "Row $line: Duplicate CPR No '$cprNo' in CSV (also on row " . $prev['row'] . ").";
+                        $duplicates[] = [
+                            'row' => $line,
+                            'employee_name' => $empName,
+                            'cpr_no' => $cprNo,
+                            'passport_no' => $passportNo,
+                            'reason' => 'Duplicate CPR in CSV (Row ' . $prev['row'] . ')',
+                            'existing_code' => 'CSV Row ' . $prev['row'],
+                            'existing_name' => $prev['name']
+                        ];
+                    } else {
+                        $seenCsvCprs[$cprNo] = ['row' => $line, 'name' => $empName];
+                    }
+                }
+                if ($passportNo === '') {
+                    $errors[] = "Row $line: passport_no is required.";
+                } else {
+                    $passKey = strtoupper($passportNo);
+                    if (isset($existingPassports[$passKey])) {
+                        $exPass = $existingPassports[$passKey];
+                        $errors[] = "Row $line: Passport No '$passportNo' already exists (Employee Code: " . $exPass['employee_code'] . ").";
+                        $duplicates[] = [
+                            'row' => $line,
+                            'employee_name' => $empName,
+                            'cpr_no' => $cprNo,
+                            'passport_no' => $passportNo,
+                            'reason' => 'Passport already exists in live system',
+                            'existing_code' => $exPass['employee_code'],
+                            'existing_name' => $exPass['employee_name']
+                        ];
+                    }
+                    if (isset($seenCsvPassports[$passKey])) {
+                        $prevP = $seenCsvPassports[$passKey];
+                        $errors[] = "Row $line: Duplicate Passport No '$passportNo' in CSV (also on row " . $prevP['row'] . ").";
+                        $duplicates[] = [
+                            'row' => $line,
+                            'employee_name' => $empName,
+                            'cpr_no' => $cprNo,
+                            'passport_no' => $passportNo,
+                            'reason' => 'Duplicate Passport in CSV (Row ' . $prevP['row'] . ')',
+                            'existing_code' => 'CSV Row ' . $prevP['row'],
+                            'existing_name' => $prevP['name']
+                        ];
+                    } else {
+                        $seenCsvPassports[$passKey] = ['row' => $line, 'name' => $empName];
+                    }
+                }
+
+                foreach (['joining_date', 'cpr_expiry_date', 'visa_validity_on'] as $dateCol) {
+                    $rawDt = trim($d[$dateCol] ?? '');
+                    if ($rawDt === '') {
+                        $errors[] = "Row $line: $dateCol is required.";
+                    } else if ($this->normalizeImportDate($rawDt) === false) {
+                        $errors[] = "Row $line: Invalid date format in $dateCol ('$rawDt'). Use YYYY-MM-DD.";
+                    }
+                }
+
+                if ($typeName === '' || !isset($userTypes[strtolower($typeName)])) {
+                    $errors[] = "Row $line: Invalid or inactive employee_type_name '$typeName'.";
+                } else if (strcasecmp($typeName, 'Technician') === 0) {
+                    if (!in_array($techType, ['Floating', 'Resident/Stationed'], true)) {
+                        $errors[] = "Row $line: technician_type must be 'Floating' or 'Resident/Stationed' for Technicians.";
+                    }
+                    $expStr = trim($d['expertise_names'] ?? '');
+                    if ($expStr !== '') {
+                        foreach (explode('|', $expStr) as $ex) {
+                            $exTrim = trim($ex);
+                            if ($exTrim !== '' && !isset($expertises[strtolower($exTrim)])) {
+                                $errors[] = "Row $line: Unknown expertise '$exTrim'.";
+                            }
+                        }
+                    }
+                }
+                $newCount++;
+            }
+
+            // Validate referenced document files
+            foreach ($docCols as $colName => $docLabel) {
+                $fName = trim($d[$colName] ?? '');
+                if ($fName !== '') {
+                    $ext = strtolower(pathinfo($fName, PATHINFO_EXTENSION));
+                    if (!in_array($ext, $allowedDocExt, true)) {
+                        $errors[] = "Row $line: Unsupported file type in $colName ('$fName').";
+                    } else if (!$hasZip) {
+                        $errors[] = "Row $line: $colName specifies '$fName' but no ZIP archive was uploaded.";
+                    } else if ($this->findZipEntryIndex($zipMap, $fName) === false) {
+                        $errors[] = "Row $line: File '$fName' ($colName) not found in ZIP archive.";
+                    } else {
+                        $docCount++;
+                    }
+                }
+            }
+        }
+
+        if ($dryRun || count($errors) > 0) {
+            if ($zip) $zip->close();
+            $status = count($errors) > 0 ? 'error' : 'success';
+            $msg = count($errors) > 0
+                ? 'Validation found ' . count($errors) . ' issue(s). Please fix them before importing.'
+                : "Validation passed! Ready to create $newCount new employee(s), update $existingCount existing employee(s), and attach $docCount document(s).";
+            echo json_encode([
+                'status' => $status,
+                'dry_run' => true,
+                'message' => $msg,
+                'summary' => [
+                    'total_rows' => count($rows),
+                    'new_employees' => $newCount,
+                    'existing_employees' => $existingCount,
+                    'documents' => $docCount,
+                    'duplicates' => count($duplicates)
+                ],
+                'duplicates' => $duplicates,
+                'errors' => $errors
+            ]);
+            return;
+        }
+
+        // Execute commit
+        $created = 0;
+        $updatedExisting = 0;
+        $attachedDocs = 0;
+        $commitErrors = [];
+        $this->ensureEmployeeAttachmentsTable();
+
+        foreach ($rows as $rowObj) {
+            $line = $rowObj['line'];
+            $d = $rowObj['data'];
+            $empCode = trim($d['employee_code'] ?? '');
+            $cprExpiry = $this->normalizeImportDate($d['cpr_expiry_date'] ?? '') ?: '1970-01-01';
+            $visaValidity = $this->normalizeImportDate($d['visa_validity_on'] ?? '') ?: '1970-01-01';
+
+            if ($empCode !== '') {
+                $empId = $existingCodes[strtoupper($empCode)];
+                $updatedExisting++;
+            } else {
+                $typeInfo = $userTypes[strtolower(trim($d['employee_type_name']))];
+                $empTypeId = intval($typeInfo['user_type_id']);
+                $empTypeName = mysqli_real_escape_string($conn, $typeInfo['user_type_name']);
+                $empPassword = mysqli_real_escape_string($conn, trim($d['employee_password'] ?? '') !== '' ? trim($d['employee_password']) : '12345');
+                $empName = mysqli_real_escape_string($conn, trim($d['employee_name']));
+                $empContact = mysqli_real_escape_string($conn, trim($d['employee_contact_no']));
+                $empEmail = mysqli_real_escape_string($conn, trim($d['employee_email_id'] ?? ''));
+                $empAddress = mysqli_real_escape_string($conn, trim($d['employee_address'] ?? ''));
+                $cprNo = mysqli_real_escape_string($conn, trim($d['cpr_no']));
+                $bloodGroup = mysqli_real_escape_string($conn, trim($d['blood_group'] ?? '') !== '' ? trim($d['blood_group']) : 'NA');
+                $passportNo = mysqli_real_escape_string($conn, trim($d['passport_no']));
+                $joiningDate = $this->normalizeImportDate($d['joining_date']) ?: '1970-01-01';
+                $isDriving = (strcasecmp(trim($d['is_driving_license'] ?? ''), 'Yes') === 0) ? 'Yes' : 'No';
+                $techType = mysqli_real_escape_string($conn, trim($d['technician_type'] ?? ''));
+                $nativeNo = mysqli_real_escape_string($conn, trim($d['native_number'] ?? ''));
+                $nativeAddr = mysqli_real_escape_string($conn, trim($d['native_address'] ?? ''));
+                $visaType = mysqli_real_escape_string($conn, trim($d['visa_type'] ?? '') !== '' ? trim($d['visa_type']) : 'NA');
+
+                $sqlEmp = "INSERT INTO `tbl_employees` (
+                    `employee_type_id`, `employee_type_name`, `employee_password`, `employee_name`,
+                    `employee_contact_no`, `employee_email_id`, `employee_address`, `employee_image`,
+                    `cpr_no`, `blood_group`, `passport_no`, `joining_date`, `cpr_expiry_date`,
+                    `visa_validity_on`, `is_driving_license`, `technician_type`, `native_number`,
+                    `native_address`, `visa_type`, `employee_status`
+                ) VALUES (
+                    '$empTypeId', '$empTypeName', '$empPassword', '$empName',
+                    '$empContact', '$empEmail', '$empAddress', 'default.jpg',
+                    '$cprNo', '$bloodGroup', '$passportNo', '$joiningDate', '$cprExpiry',
+                    '$visaValidity', '$isDriving', '$techType', '$nativeNo',
+                    '$nativeAddr', '$visaType', 'Active'
+                )";
+
+                if (!mysqli_query($conn, $sqlEmp)) {
+                    $commitErrors[] = "Row $line: DB insert failed - " . mysqli_error($conn);
+                    continue;
+                }
+
+                $empId = mysqli_insert_id($conn);
+                if ($empId >= 0 && $empId <= 9) {
+                    $empCode = 'CG-THC-000' . $empId;
+                } else if ($empId >= 10 && $empId <= 99) {
+                    $empCode = 'CG-THC-00' . $empId;
+                } else if ($empId >= 100 && $empId <= 999) {
+                    $empCode = 'CG-THC-0' . $empId;
+                } else {
+                    $empCode = 'CG-THC-' . $empId;
+                }
+
+                mysqli_query($conn, "UPDATE `tbl_employees` SET `employee_code`='$empCode' WHERE `employee_id`='$empId'");
+                mysqli_query($conn, "INSERT INTO `users` (`username`, `password`, `role_id`) VALUES ('$empCode', '$empPassword', 1)");
+
+                if (strcasecmp($typeInfo['user_type_name'], 'Technician') === 0 && !empty($d['expertise_names'])) {
+                    foreach (explode('|', $d['expertise_names']) as $exNameRaw) {
+                        $exKey = strtolower(trim($exNameRaw));
+                        if ($exKey !== '' && isset($expertises[$exKey])) {
+                            $exId = intval($expertises[$exKey]['expertise_id']);
+                            $exNameEsc = mysqli_real_escape_string($conn, $expertises[$exKey]['expertise_name']);
+                            mysqli_query($conn, "INSERT INTO `tbl_technician_expertise` (
+                                `employee_id`, `employee_code`, `employee_name`, `expertise_id`, `expertise_name`, `status`
+                            ) VALUES (
+                                '$empId', '$empCode', '$empName', '$exId', '$exNameEsc', 'Active'
+                            )");
+                        }
+                    }
+                }
+
+                // Auto-create metadata rows matching insertEmployee()
+                if ($cprNo !== '' || $cprExpiry !== '1970-01-01') {
+                    $cprExpSql = ($cprExpiry !== '1970-01-01') ? "'$cprExpiry'" : "NULL";
+                    $cprRem = ($cprNo !== '') ? "CPR No: " . $cprNo : "CPR Card";
+                    mysqli_query($conn, "INSERT INTO `tbl_employee_attachments` (`employee_id`, `employee_code`, `document_name`, `expiry_date`, `file_path`, `original_file_name`, `remarks`, `status`, `created_at`) VALUES ('$empId', '$empCode', 'CPR Card', $cprExpSql, NULL, NULL, '$cprRem', 'Active', NOW())");
+                }
+                if ($visaValidity !== '1970-01-01' || ($visaType !== '' && $visaType !== 'NA')) {
+                    $visaExpSql = ($visaValidity !== '1970-01-01') ? "'$visaValidity'" : "NULL";
+                    $visaRem = ($visaType !== '' && $visaType !== 'NA') ? "Visa Type: " . $visaType : "Visa / Work Permit";
+                    mysqli_query($conn, "INSERT INTO `tbl_employee_attachments` (`employee_id`, `employee_code`, `document_name`, `expiry_date`, `file_path`, `original_file_name`, `remarks`, `status`, `created_at`) VALUES ('$empId', '$empCode', 'Visa / Work Permit', $visaExpSql, NULL, NULL, '$visaRem', 'Active', NOW())");
+                }
+                if ($passportNo !== '') {
+                    $passRem = "Passport No: " . $passportNo;
+                    mysqli_query($conn, "INSERT INTO `tbl_employee_attachments` (`employee_id`, `employee_code`, `document_name`, `expiry_date`, `file_path`, `original_file_name`, `remarks`, `status`, `created_at`) VALUES ('$empId', '$empCode', 'Passport', NULL, NULL, NULL, '$passRem', 'Active', NOW())");
+                }
+
+                $created++;
+            }
+
+            // Attach ZIP files if provided
+            if ($hasZip && $zip) {
+                $docMappings = [
+                    'passport_file' => ['doc' => 'Passport', 'exp' => null, 'rem' => ''],
+                    'cpr_file' => ['doc' => 'CPR Card', 'exp' => ($cprExpiry !== '1970-01-01' ? $cprExpiry : null), 'rem' => ''],
+                    'visa_file' => ['doc' => 'Visa / Work Permit', 'exp' => ($visaValidity !== '1970-01-01' ? $visaValidity : null), 'rem' => ''],
+                    'company_asset_list_file' => ['doc' => 'Company Asset List', 'exp' => null, 'rem' => trim($d['company_asset_list_remarks'] ?? '')]
+                ];
+                foreach ($docMappings as $col => $meta) {
+                    $fName = trim($d[$col] ?? '');
+                    if ($fName !== '') {
+                        $entryIdx = $this->findZipEntryIndex($zipMap, $fName);
+                        if ($entryIdx !== false) {
+                            $saveRes = $this->saveZipEntryAsAttachment($zip, $entryIdx, $empId, $empCode, $meta['doc'], $meta['exp'], $meta['rem'], $fName);
+                            if ($saveRes['ok']) {
+                                $attachedDocs++;
+                            } else {
+                                $commitErrors[] = "Row $line ($col): " . $saveRes['error'];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if ($zip) $zip->close();
+
+        echo json_encode([
+            'status' => count($commitErrors) > 0 ? 'warning' : 'success',
+            'dry_run' => false,
+            'message' => "Import completed: $created new employee(s) created, $updatedExisting existing employee(s) processed, $attachedDocs document(s) attached.",
+            'summary' => [
+                'created' => $created,
+                'existing_processed' => $updatedExisting,
+                'documents_attached' => $attachedDocs
+            ],
+            'errors' => $commitErrors
+        ]);
+    }
+
+    private function handleBulkImportAttachments()
+    {
+        header('Content-Type: application/json');
+        $conn = $this->varDBConnection;
+        $dryRun = isset($_POST['dry_run']) && $_POST['dry_run'] == '1';
+
+        if (!isset($_FILES['csv_file']) || $_FILES['csv_file']['error'] !== UPLOAD_ERR_OK) {
+            $errCode = $_FILES['csv_file']['error'] ?? UPLOAD_ERR_NO_FILE;
+            echo json_encode(['status' => 'error', 'message' => $this->formatUploadError('CSV file', $errCode)]);
+            return;
+        }
+        if (!isset($_FILES['zip_file']) || $_FILES['zip_file']['error'] !== UPLOAD_ERR_OK) {
+            $errCode = $_FILES['zip_file']['error'] ?? UPLOAD_ERR_NO_FILE;
+            echo json_encode(['status' => 'error', 'message' => $this->formatUploadError('ZIP archive', $errCode)]);
+            return;
+        }
+
+        $parsed = $this->parseCsvUpload($_FILES['csv_file']['tmp_name']);
+        if (isset($parsed['error'])) {
+            echo json_encode(['status' => 'error', 'message' => $parsed['error']]);
+            return;
+        }
+        $rows = $parsed['rows'];
+        if (count($rows) === 0) {
+            echo json_encode(['status' => 'error', 'message' => 'No data rows found in the CSV file.']);
+            return;
+        }
+
+        $zipRes = $this->openAndIndexZip($_FILES['zip_file']['tmp_name']);
+        if (isset($zipRes['error'])) {
+            echo json_encode(['status' => 'error', 'message' => $zipRes['error']]);
+            return;
+        }
+        $zip = $zipRes['zip'];
+        $zipMap = $zipRes['map'];
+
+        $empByCode = [];
+        $resEmp = mysqli_query($conn, "SELECT employee_id, employee_code FROM tbl_employees WHERE employee_status = 'Active'");
+        if ($resEmp) {
+            while ($re = mysqli_fetch_assoc($resEmp)) {
+                $empByCode[strtoupper(trim($re['employee_code']))] = $re;
+            }
+        }
+
+        $allowedExt = ['pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx'];
+        $errors = [];
+        $validRows = 0;
+
+        foreach ($rows as $rowObj) {
+            $line = $rowObj['line'];
+            $d = $rowObj['data'];
+            $empCode = strtoupper(trim($d['employee_code'] ?? ''));
+            $docType = trim($d['document_type'] ?? '');
+            $fileName = trim($d['file_name'] ?? '');
+            $expRaw = trim($d['expiry_date'] ?? '');
+
+            if ($empCode === '' || !isset($empByCode[$empCode])) {
+                $errors[] = "Row $line: Active Employee Code '$empCode' not found.";
+            }
+            if ($docType === '') {
+                $errors[] = "Row $line: document_type is required.";
+            }
+            if ($expRaw !== '' && $this->normalizeImportDate($expRaw) === false) {
+                $errors[] = "Row $line: Invalid expiry_date '$expRaw'. Use YYYY-MM-DD.";
+            }
+            if ($fileName === '') {
+                $errors[] = "Row $line: file_name is required.";
+            } else {
+                $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+                if (!in_array($ext, $allowedExt, true)) {
+                    $errors[] = "Row $line: Unsupported file extension '.$ext' for '$fileName'.";
+                } else if ($this->findZipEntryIndex($zipMap, $fileName) === false) {
+                    $errors[] = "Row $line: File '$fileName' not found inside the ZIP archive.";
+                }
+            }
+            $validRows++;
+        }
+
+        if ($dryRun || count($errors) > 0) {
+            $zip->close();
+            echo json_encode([
+                'status' => count($errors) > 0 ? 'error' : 'success',
+                'dry_run' => true,
+                'message' => count($errors) > 0
+                    ? 'Validation found ' . count($errors) . ' issue(s). Please fix them before uploading.'
+                    : "Validation passed! Ready to upload $validRows attachment(s).",
+                'errors' => $errors
+            ]);
+            return;
+        }
+
+        $uploaded = 0;
+        $commitErrors = [];
+        foreach ($rows as $rowObj) {
+            $line = $rowObj['line'];
+            $d = $rowObj['data'];
+            $empInfo = $empByCode[strtoupper(trim($d['employee_code']))];
+            $empId = intval($empInfo['employee_id']);
+            $empCode = $empInfo['employee_code'];
+            $docType = trim($d['document_type']);
+            $expDate = $this->normalizeImportDate($d['expiry_date'] ?? '');
+            $fileName = trim($d['file_name']);
+            $remarks = trim($d['remarks'] ?? '');
+
+            $entryIdx = $this->findZipEntryIndex($zipMap, $fileName);
+            $saveRes = $this->saveZipEntryAsAttachment($zip, $entryIdx, $empId, $empCode, $docType, $expDate, $remarks, $fileName);
+            if ($saveRes['ok']) {
+                $uploaded++;
+            } else {
+                $commitErrors[] = "Row $line: " . $saveRes['error'];
+            }
+        }
+        $zip->close();
+
+        echo json_encode([
+            'status' => count($commitErrors) > 0 ? 'warning' : 'success',
+            'dry_run' => false,
+            'message' => "Bulk upload completed: $uploaded attachment(s) saved.",
+            'errors' => $commitErrors
+        ]);
+    }
+
+    private function formatUploadError($label, $code)
+    {
+        switch ($code) {
+            case UPLOAD_ERR_INI_SIZE:
+                return "$label exceeds server upload_max_filesize limit (" . ini_get('upload_max_filesize') . "). Split into a smaller batch.";
+            case UPLOAD_ERR_FORM_SIZE:
+                return "$label exceeds form MAX_FILE_SIZE limit.";
+            case UPLOAD_ERR_PARTIAL:
+                return "$label was only partially uploaded. Please try again.";
+            case UPLOAD_ERR_NO_FILE:
+                return "Please select a valid $label.";
+            case UPLOAD_ERR_NO_TMP_DIR:
+                return "Server missing temporary upload folder.";
+            case UPLOAD_ERR_CANT_WRITE:
+                return "Server failed to write $label to disk.";
+            default:
+                return "Failed to upload $label (error code: $code).";
+        }
     }
 }//end of class
 

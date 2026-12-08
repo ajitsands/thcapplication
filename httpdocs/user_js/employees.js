@@ -1629,4 +1629,183 @@ $(document).ready(function(){
         }
     });
 
+    // ---- Bulk Import Employees & Bulk Upload Attachments (CSV + ZIP) ----
+    function downloadCsvTemplate(filename, content) {
+        var blob = new Blob([content], { type: 'text/csv;charset=utf-8;' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.setAttribute('download', filename);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    }
+
+    function renderBulkResult($box, res) {
+        var alertClass = 'alert-info';
+        if (res.status === 'success') alertClass = 'alert-success';
+        else if (res.status === 'warning') alertClass = 'alert-warning';
+        else if (res.status === 'error') alertClass = 'alert-danger';
+
+        var html = '<div class="alert ' + alertClass + ' mb-0">';
+        html += '<strong>' + $('<div>').text(res.message || 'Done').html() + '</strong>';
+        if (res.duplicates && res.duplicates.length > 0) {
+            html += '<div class="mt-2 p-2 bg-white text-dark rounded border">';
+            html += '<div class="font-weight-bold text-danger mb-1"><i class="icon-warning22 mr-1"></i> Duplicate Employees Detected (' + res.duplicates.length + ')</div>';
+            html += '<div class="table-responsive" style="max-height:220px;overflow-y:auto;">';
+            html += '<table class="table table-sm table-bordered mb-0"><thead><tr class="bg-light"><th>CSV Row</th><th>Employee Name</th><th>CPR No</th><th>Passport No</th><th>Reason</th><th>Existing Record</th></tr></thead><tbody>';
+            for (var d = 0; d < res.duplicates.length; d++) {
+                var dup = res.duplicates[d];
+                var existingLabel = (dup.existing_code ? dup.existing_code : '') + (dup.existing_name ? ' - ' + dup.existing_name : '');
+                html += '<tr>';
+                html += '<td>' + $('<div>').text(dup.row).html() + '</td>';
+                html += '<td>' + $('<div>').text(dup.employee_name || '-').html() + '</td>';
+                html += '<td>' + $('<div>').text(dup.cpr_no || '-').html() + '</td>';
+                html += '<td>' + $('<div>').text(dup.passport_no || '-').html() + '</td>';
+                html += '<td class="text-danger">' + $('<div>').text(dup.reason || '').html() + '</td>';
+                html += '<td><strong>' + $('<div>').text(existingLabel || '-').html() + '</strong></td>';
+                html += '</tr>';
+            }
+            html += '</tbody></table></div></div>';
+        }
+        if (res.errors && res.errors.length > 0) {
+            html += '<ul class="mb-0 mt-2 pl-3" style="max-height:220px;overflow-y:auto;">';
+            for (var i = 0; i < res.errors.length; i++) {
+                html += '<li>' + $('<div>').text(res.errors[i]).html() + '</li>';
+            }
+            html += '</ul>';
+        }
+        html += '</div>';
+        $box.html(html).show();
+    }
+
+    $('#btn_download_emp_template').on('click', function() {
+        var csv = 'employee_code,employee_name,employee_password,employee_contact_no,employee_email_id,employee_address,joining_date,cpr_no,cpr_expiry_date,passport_no,visa_validity_on,blood_group,native_number,native_address,visa_type,is_driving_license,employee_type_name,technician_type,expertise_names,passport_file,cpr_file,visa_file,company_asset_list_file,company_asset_list_remarks\n' +
+            '"","Ali Hassan","12345","33112233","ali@example.com","Manama, Bahrain","2026-01-15","900102345","2028-05-20","P1234567","2027-12-31","O+","919876543210","Kerala, India","Residence Permit","Yes","Technician","Floating","AC|Electrical","900102345_passport.pdf","900102345_cpr.pdf","900102345_visa.pdf","900102345_assets.pdf","Laptop + Toolbag"\n' +
+            '"CG-THC-0042","Sara Ahmed","","33445566","","","","","","","","","","","","","","","CG-THC-0042_passport.pdf","CG-THC-0042_cpr.pdf","","CG-THC-0042_assets.pdf","SIM + ID Card"\n';
+        downloadCsvTemplate('employees_import_template.csv', csv);
+    });
+
+    $('#btn_download_att_template').on('click', function() {
+        var csv = 'employee_code,document_type,expiry_date,file_name,remarks\n' +
+            '"CG-THC-0042","Passport","2030-05-20","CG-THC-0042_passport.pdf","Passport copy"\n' +
+            '"CG-THC-0042","CPR Card","2028-08-15","CG-THC-0042_cpr.pdf","CPR front/back"\n' +
+            '"CG-THC-0042","Company Asset List","","CG-THC-0042_assets.pdf","Laptop + Toolbag handover"\n';
+        downloadCsvTemplate('attachments_import_template.csv', csv);
+    });
+
+    function submitBulkEmployeeImport(dryRun) {
+        var formEl = $('#form_bulk_import_employees')[0];
+        if (!$('#file_bulk_emp_csv').val()) {
+            swal("Warning", "Please select an Employees CSV file first.", "warning");
+            return;
+        }
+        var formData = new FormData(formEl);
+        formData.append('action', 'bulk_import_employees');
+        formData.append('dry_run', dryRun ? '1' : '0');
+
+        var $btn = dryRun ? $('#btn_validate_bulk_emp') : $('#btn_submit_bulk_emp');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="icon-spinner2 spinner mr-1"></i> Processing...');
+
+        $.ajax({
+            url: '../controller/employees/employees_controller.php',
+            type: 'POST',
+            data: formData,
+            contentType: false,
+            processData: false,
+            success: function(response) {
+                $btn.prop('disabled', false).html(origHtml);
+                try {
+                    var res = typeof response === 'string' ? JSON.parse(response) : response;
+                    renderBulkResult($('#bulk_emp_result_box'), res);
+                    if (dryRun && res.duplicates && res.duplicates.length > 0) {
+                        swal("Duplicate Employees Found", res.duplicates.length + " duplicate employee(s) detected. Review the Duplicate Employees table below before importing.", "warning");
+                    }
+                    if (!dryRun && (res.status === 'success' || res.status === 'warning')) {
+                        if (typeof load_data_to_grid_employees_details_list === 'function') {
+                            load_data_to_grid_employees_details_list();
+                        }
+                        if (typeof load_employee_attachments_grid === 'function') {
+                            load_employee_attachments_grid();
+                        }
+                        if (res.status === 'success') {
+                            formEl.reset();
+                        }
+                    }
+                } catch (err) {
+                    swal("Upload Error", "Unexpected server response (the ZIP file may exceed the server post_max_size limit). Try a smaller ZIP batch.", "error");
+                }
+            },
+            error: function() {
+                $btn.prop('disabled', false).html(origHtml);
+                swal("Error", "Server or network error during bulk employee import.", "error");
+            }
+        });
+    }
+
+    $('#btn_validate_bulk_emp').on('click', function() {
+        submitBulkEmployeeImport(true);
+    });
+
+    $('#form_bulk_import_employees').on('submit', function(e) {
+        e.preventDefault();
+        submitBulkEmployeeImport(false);
+    });
+
+    function submitBulkAttachmentUpload(dryRun) {
+        var formEl = $('#form_bulk_employee_attachments')[0];
+        if (!$('#file_bulk_att_csv').val() || !$('#file_bulk_att_zip').val()) {
+            swal("Warning", "Please select both the Attachments CSV file and the Documents ZIP archive.", "warning");
+            return;
+        }
+        var formData = new FormData(formEl);
+        formData.append('action', 'bulk_import_attachments');
+        formData.append('dry_run', dryRun ? '1' : '0');
+
+        var $btn = dryRun ? $('#btn_validate_bulk_att') : $('#btn_submit_bulk_att');
+        var origHtml = $btn.html();
+        $btn.prop('disabled', true).html('<i class="icon-spinner2 spinner mr-1"></i> Processing...');
+
+        $.ajax({
+            url: '../controller/employees/employees_controller.php',
+            type: 'POST',
+            data: formData,
+            contentType: false,
+            processData: false,
+            success: function(response) {
+                $btn.prop('disabled', false).html(origHtml);
+                try {
+                    var res = typeof response === 'string' ? JSON.parse(response) : response;
+                    renderBulkResult($('#bulk_att_result_box'), res);
+                    if (!dryRun && (res.status === 'success' || res.status === 'warning')) {
+                        load_employee_attachments_grid();
+                        if (typeof load_data_to_grid_employees_details_list === 'function') {
+                            load_data_to_grid_employees_details_list();
+                        }
+                        if (res.status === 'success') {
+                            formEl.reset();
+                        }
+                    }
+                } catch (err) {
+                    swal("Upload Error", "Unexpected server response (the ZIP file may exceed the server post_max_size limit). Try a smaller ZIP batch.", "error");
+                }
+            },
+            error: function() {
+                $btn.prop('disabled', false).html(origHtml);
+                swal("Error", "Server or network error during bulk attachment upload.", "error");
+            }
+        });
+    }
+
+    $('#btn_validate_bulk_att').on('click', function() {
+        submitBulkAttachmentUpload(true);
+    });
+
+    $('#form_bulk_employee_attachments').on('submit', function(e) {
+        e.preventDefault();
+        submitBulkAttachmentUpload(false);
+    });
+
 });

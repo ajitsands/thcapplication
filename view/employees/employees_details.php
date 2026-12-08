@@ -27,6 +27,11 @@
 									<i class="icon-users4 mr-2"></i> Employee Type
 								</a>
 							</li>
+							<li class="nav-item">
+								<a class="nav-link" data-toggle="tab" href="#tab_employee_bulk_import">
+									<i class="icon-file-spreadsheet mr-2"></i> Bulk Import Employees
+								</a>
+							</li>
 						</ul>
 					</div>
 
@@ -259,6 +264,84 @@
 									</div>
 								</form>
 
+								<!-- Bulk Upload Attachments (CSV + ZIP) -->
+								<div class="card border-left-teal mt-3 mb-3">
+									<div class="card-header bg-light py-2 d-flex align-items-center justify-content-between">
+										<h6 class="card-title font-weight-semibold mb-0">
+											<i class="icon-folder-upload mr-2 text-teal-600"></i> Bulk Upload Attachments (CSV + ZIP)
+										</h6>
+										<div>
+											<button type="button" id="btn_download_att_template" class="btn btn-sm btn-outline-teal mr-2">
+												<i class="icon-download4 mr-1"></i> Download Attachment CSV Template
+											</button>
+											<button type="button" class="btn btn-sm btn-light" data-toggle="collapse" data-target="#collapse_bulk_attachments">
+												<i class="icon-arrow-down12"></i> Toggle
+											</button>
+										</div>
+									</div>
+									<div id="collapse_bulk_attachments" class="collapse">
+										<div class="card-body py-3">
+											<p class="text-muted small mb-2">
+												Upload a CSV (<code>employee_code,document_type,expiry_date,file_name,remarks</code>) and a <code>.zip</code> archive containing all referenced files (<code>.pdf, .png, .jpg, .jpeg, .doc, .docx</code>). Existing employees are matched by <code>employee_code</code> (e.g. <code>CG-THC-0042</code>).
+											</p>
+											<form id="form_bulk_employee_attachments" method="POST" enctype="multipart/form-data">
+												<div class="row align-items-end">
+													<div class="col-xl-4 col-lg-4 col-md-6 col-sm-12 form-group mb-xl-0">
+														<span class="form-text text-muted font-weight-bold"><font color="black">Attachments CSV File <span style="color:red;">*</span></font></span>
+														<input type="file" class="form-control-file" id="file_bulk_att_csv" name="csv_file" accept=".csv" required style="width:100%;">
+													</div>
+													<div class="col-xl-4 col-lg-4 col-md-6 col-sm-12 form-group mb-xl-0">
+														<span class="form-text text-muted font-weight-bold"><font color="black">Documents ZIP Archive <span style="color:red;">*</span></font></span>
+														<input type="file" class="form-control-file" id="file_bulk_att_zip" name="zip_file" accept=".zip" required style="width:100%;">
+													</div>
+													<div class="col-xl-4 col-lg-4 col-md-12 col-sm-12 form-group mb-xl-0 text-right">
+														<button type="button" id="btn_validate_bulk_att" class="btn btn-outline-primary mr-1">
+															<i class="icon-checkmark3 mr-1"></i> Validate
+														</button>
+														<button type="submit" id="btn_submit_bulk_att" class="btn bg-teal-400">
+															<i class="icon-upload mr-1"></i> Bulk Upload Attachments
+														</button>
+													</div>
+												</div>
+											</form>
+											<div id="bulk_att_result_box" class="mt-3" style="display:none;"></div>
+
+											<!-- In-App Guideline & Procedure for Bulk Attachments -->
+											<div class="mt-3">
+												<a class="small font-weight-semibold text-primary" data-toggle="collapse" href="#guide_bulk_att_procedure" role="button" aria-expanded="false">
+													<i class="icon-info22 mr-1"></i> View Bulk Attachment Upload Guidelines &amp; Procedure
+												</a>
+												<div class="collapse mt-2" id="guide_bulk_att_procedure">
+													<div class="alert alert-light border mb-0 small">
+														<div class="row">
+															<div class="col-md-6">
+																<p class="font-weight-bold mb-1">Step-by-Step Procedure:</p>
+																<ol class="pl-3 mb-2">
+																	<li>Click <strong>Download Attachment CSV Template</strong> and open it in Excel.</li>
+																	<li>Fill one row per document using the employee's live <code>employee_code</code> (e.g., <code>CG-THC-0042</code>).</li>
+																	<li>Save the file as <strong>CSV (UTF-8)</strong> (<code>.csv</code>).</li>
+																	<li>Place all document files (<code>.pdf, .png, .jpg, .jpeg, .doc, .docx</code>) in a single <code>.zip</code> archive.</li>
+																	<li>Select both files and click <strong>Validate</strong> to check for missing files or invalid codes.</li>
+																	<li>Once validation passes, click <strong>Bulk Upload Attachments</strong>.</li>
+																</ol>
+															</div>
+															<div class="col-md-6">
+																<p class="font-weight-bold mb-1">Important Rules:</p>
+																<ul class="pl-3 mb-0">
+																	<li><strong>Employee Code (No Duplicates):</strong> Must match an active employee's existing <code>CG-THC-XXXX</code> code. This upload only attaches documents to that existing employee and never creates duplicate employee records or codes.</li>
+																	<li><strong>Document Types:</strong> Use <code>Passport</code>, <code>CPR Card</code>, <code>Visa / Work Permit</code>, <code>Driving License</code>, <code>Insurance Policy</code>, <code>Contract / Agreement</code>, <code>Educational Certificate</code>, <code>Company Asset List</code>, or <code>Other Document</code>.</li>
+																	<li><strong>Dates:</strong> Format <code>expiry_date</code> as <code>YYYY-MM-DD</code> (leave blank if not applicable).</li>
+																	<li><strong>File Name:</strong> Must match the exact filename inside the ZIP (e.g., <code>CG-THC-0042_cpr.pdf</code>).</li>
+																</ul>
+															</div>
+														</div>
+													</div>
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
+
 								<hr class="my-3">
 
 								<div class="d-flex align-items-center justify-content-between mb-2">
@@ -348,6 +431,97 @@
 									</thead>
 									<tbody></tbody>
 								</table>
+							</div>
+						</div>
+
+						<!-- TAB 4: Bulk Import Employees (CSV + ZIP) -->
+						<div class="tab-pane fade" id="tab_employee_bulk_import">
+							<div class="card-body">
+								<div class="d-flex align-items-center justify-content-between flex-wrap mb-3">
+									<div>
+										<h6 class="font-weight-semibold mb-1"><i class="icon-file-spreadsheet mr-2 text-teal-600"></i> Bulk Import Employees & Documents</h6>
+										<p class="text-muted small mb-0">
+											Leave <code>employee_code</code> blank to create new employees (auto-generates <code>CG-THC-XXXX</code> &amp; login), or provide an existing <code>employee_code</code> to attach documents to live staff.
+										</p>
+									</div>
+									<button type="button" id="btn_download_emp_template" class="btn btn-sm btn-outline-teal mt-2 mt-md-0">
+										<i class="icon-download4 mr-1"></i> Download Employee CSV Template
+									</button>
+								</div>
+
+								<form id="form_bulk_import_employees" method="POST" enctype="multipart/form-data">
+									<div class="row align-items-end">
+										<div class="col-xl-4 col-lg-4 col-md-6 col-sm-12 form-group mb-xl-0">
+											<span class="form-text text-muted font-weight-bold"><font color="black">Employees CSV File <span style="color:red;">*</span></font></span>
+											<input type="file" class="form-control-file" id="file_bulk_emp_csv" name="csv_file" accept=".csv" required style="width:100%;">
+										</div>
+										<div class="col-xl-4 col-lg-4 col-md-6 col-sm-12 form-group mb-xl-0">
+											<span class="form-text text-muted font-weight-bold"><font color="black">Documents ZIP Archive (Optional)</font></span>
+											<input type="file" class="form-control-file" id="file_bulk_emp_zip" name="zip_file" accept=".zip" style="width:100%;">
+										</div>
+										<div class="col-xl-4 col-lg-4 col-md-12 col-sm-12 form-group mb-xl-0 text-right">
+											<button type="button" id="btn_validate_bulk_emp" class="btn btn-outline-primary mr-1">
+												<i class="icon-checkmark3 mr-1"></i> Validate (Dry Run)
+											</button>
+											<button type="submit" id="btn_submit_bulk_emp" class="btn bg-teal-400">
+												<i class="icon-upload mr-1"></i> Import Employees
+											</button>
+										</div>
+									</div>
+								</form>
+
+								<div id="bulk_emp_result_box" class="mt-3" style="display:none;"></div>
+
+								<!-- In-App Guideline & Procedure for Bulk Employee Import -->
+								<div class="card border-left-primary mt-4 mb-0">
+									<div class="card-header bg-light py-2 d-flex align-items-center justify-content-between">
+										<h6 class="card-title font-weight-semibold mb-0">
+											<i class="icon-book mr-2 text-primary"></i> Employee Import Guidelines &amp; Procedure
+										</h6>
+										<button type="button" class="btn btn-sm btn-light" data-toggle="collapse" data-target="#collapse_emp_import_guide">
+											<i class="icon-arrow-down12"></i> Show / Hide
+										</button>
+									</div>
+									<div id="collapse_emp_import_guide" class="collapse show">
+										<div class="card-body py-3 small">
+											<div class="row">
+												<div class="col-lg-6 mb-3 mb-lg-0">
+													<h6 class="font-weight-bold text-dark mb-2">Step-by-Step Import Procedure</h6>
+													<ol class="pl-3 mb-2">
+														<li><strong>Download Template:</strong> Click <em>Download Employee CSV Template</em> above and open it in Excel/LibreOffice.</li>
+														<li><strong>Handle <code>employee_code</code> Safely:</strong>
+															<ul class="pl-3">
+																<li><strong>New Employees:</strong> Leave <code>employee_code</code> <strong>blank</strong>. The system auto-generates <code>CG-THC-XXXX</code> and creates the login account.</li>
+																<li><strong>Existing Live Staff:</strong> Enter their exact <code>CG-THC-XXXX</code> code to attach documents without creating duplicates.</li>
+															</ul>
+														</li>
+														<li><strong>Save as CSV (UTF-8):</strong> Keep all header names unchanged and format all dates as <code>YYYY-MM-DD</code>.</li>
+														<li><strong>Prepare Documents ZIP (Optional):</strong> Put all Passport, CPR, Visa, and Company Asset List files inside one <code>.zip</code> archive and enter the exact filenames in the CSV.</li>
+														<li><strong>Validate First:</strong> Click <strong>Validate (Dry Run)</strong> and fix any reported row errors before importing.</li>
+														<li><strong>Import &amp; Verify:</strong> Click <strong>Import Employees</strong>, then verify records in <em>List of Employees</em> and <em>Add Attachments &amp; Documents</em>.</li>
+													</ol>
+												</div>
+												<div class="col-lg-6">
+													<h6 class="font-weight-bold text-dark mb-2">Field &amp; Document Rules</h6>
+													<ul class="pl-3 mb-2">
+														<li><strong>Required for New Employees:</strong> <code>employee_name</code>, <code>employee_contact_no</code> (digits only), <code>joining_date</code>, <code>cpr_no</code> (unique), <code>cpr_expiry_date</code>, <code>passport_no</code>, <code>visa_validity_on</code>, <code>employee_type_name</code>.</li>
+														<li><strong>Technicians:</strong> Set <code>technician_type</code> to <code>Floating</code> or <code>Resident/Stationed</code>; separate multiple <code>expertise_names</code> with <code>|</code> (e.g., <code>AC|Electrical</code>).</li>
+														<li><strong>Dropdown Values:</strong> <code>blood_group</code> (<code>A+</code>, <code>B+</code>, <code>AB+</code>, <code>O+</code>, <code>A-</code>, <code>B-</code>, <code>AB-</code>, <code>O-</code>, <code>NA</code>); <code>visa_type</code> (<code>Residence Permit</code>, <code>FLEXI</code>, <code>OTHERS</code>, <code>NA</code>); <code>is_driving_license</code> (<code>Yes</code>/<code>No</code>).</li>
+														<li><strong>Supported Files in ZIP:</strong> <code>.pdf</code>, <code>.png</code>, <code>.jpg</code>, <code>.jpeg</code>, <code>.doc</code>, <code>.docx</code>.</li>
+														<li><strong>How Employee Code Duplication Is Prevented:</strong>
+															<ul class="pl-3">
+																<li><strong>Auto-Generated Codes:</strong> When <code>employee_code</code> is blank, the system generates <code>CG-THC-XXXX</code> from the unique database <code>employee_id</code>—manual codes are never used for new hires.</li>
+																<li><strong>Duplicate CPR Block:</strong> The validator checks every <code>cpr_no</code> against both the live database and other rows in the CSV, blocking re-imports of the same person.</li>
+																<li><strong>Existing Code Lookup:</strong> When an existing <code>employee_code</code> is provided, the system only attaches documents to that record and never creates a duplicate employee. Unknown codes are rejected.</li>
+															</ul>
+														</li>
+														<li><strong>Recommended Batch Size:</strong> 50–100 employees per upload when attaching large document ZIPs.</li>
+													</ul>
+												</div>
+											</div>
+										</div>
+									</div>
+								</div>
 							</div>
 						</div>
 					</div>
