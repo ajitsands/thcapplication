@@ -2126,14 +2126,21 @@ if ($isLoggedIn) {
                             </div>
 
                             <div class="form-group mb-3">
-                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:4px;">Completion Attachment (Certificate / Work Order / Site Photos)</label>
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:4px;">JC / SR / GRN / DN Attachment</label>
                                 <input type="file" id="comp_attachment" class="form-control-file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx" style="font-size:12px;padding:4px 0;">
-                                <small class="text-muted" style="font-size:11px;">Supported formats: PDF, PNG, JPG, DOC, DOCX, XLSX (Max 15MB)</small>
+                                <small class="text-muted" style="font-size:11px;">Job Card / Service Report / GRN / Delivery Note — PDF, PNG, JPG, DOC, DOCX, XLSX (Max 15MB)</small>
                             </div>
 
-                            <div class="form-group mb-1">
+                            <div class="form-group mb-3">
                                 <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:4px;">Completion Notes / Remarks</label>
                                 <textarea id="comp_notes" rows="3" class="form-control" placeholder="e.g. Work completed on site as per scope. Client signed job sheet." style="font-size:13px;border-radius:6px;border:1.5px solid #c2daeb;" spellcheck="true"></textarea>
+                            </div>
+
+                            <div class="custom-control custom-checkbox mt-2">
+                                <input type="checkbox" class="custom-control-input" id="comp_open_jcc_after">
+                                <label class="custom-control-label font-weight-semibold text-dark" for="comp_open_jcc_after" style="font-size:12px;cursor:pointer;">
+                                    Open Job Completion Certificate (JCC) form after marking completed
+                                </label>
                             </div>
                         </form>
                     </div>
@@ -2144,6 +2151,149 @@ if ($isLoggedIn) {
                         <button type="button" id="btn_confirm_completion" class="btn btn-success btn-sm font-weight-semibold" style="background:linear-gradient(135deg, #059669 0%, #047857 100%);border:none;border-radius:6px;padding:7px 20px;box-shadow:0 2px 6px rgba(5,150,105,0.3);">
                             <i class="icon-checkmark4 mr-1"></i> Confirm Completed
                         </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Job Completion Certificate (JCC) Modal -->
+        <style>
+            #modal_quote_jcc .modal-dialog { max-width: 980px; width: 95vw; margin: 1rem auto; }
+            #modal_quote_jcc .jcc-scope-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-bottom: 0; }
+            #modal_quote_jcc .jcc-scope-table th { padding: 8px 6px !important; font-size: 12px; font-weight: 700; vertical-align: middle !important; white-space: nowrap; }
+            #modal_quote_jcc .jcc-scope-table td { padding: 6px 5px !important; vertical-align: middle !important; }
+            #modal_quote_jcc .jcc-scope-table input.form-control,
+            #modal_quote_jcc .jcc-scope-table textarea.form-control {
+                width: 100% !important;
+                min-width: 0 !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+                padding: 5px 7px !important;
+                font-size: 12px !important;
+                line-height: 1.35 !important;
+                border-radius: 5px !important;
+                border: 1.5px solid #cbd5e1 !important;
+                height: auto !important;
+            }
+            #modal_quote_jcc .jcc-scope-table input.jcc-val { text-align: right !important; }
+            #modal_quote_jcc .jcc-scope-table .jcc-del-row { padding: 2px 6px !important; font-size: 16px; line-height: 1; }
+        </style>
+        <div id="modal_quote_jcc" class="modal fade" tabindex="-1" role="dialog" aria-labelledby="jccModalLabel" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered modal-xl" role="document">
+                <div class="modal-content" style="border-radius:14px;border:none;box-shadow:0 12px 40px rgba(0,29,57,0.22);overflow:hidden;">
+                    <div class="modal-header" style="background:linear-gradient(135deg, #1e2560 0%, #2b4c8c 100%);color:#ffffff;padding:16px 22px;border:none;">
+                        <h5 class="modal-title font-weight-bold d-flex align-items-center" id="jccModalLabel" style="font-size:16px;letter-spacing:0.3px;color:#ffffff;margin:0;">
+                            <i class="icon-file-check mr-2" style="font-size:20px;color:#93c5fd;"></i> Job Completion Certificate (JCC)
+                        </h5>
+                        <button type="button" class="close text-white" data-dismiss="modal" aria-label="Close" style="opacity:0.85;font-size:22px;outline:none;">
+                            <span aria-hidden="true">&times;</span>
+                        </button>
+                    </div>
+                    <div class="modal-body p-3" style="background:#f8fafc;max-height:70vh;overflow-y:auto;">
+                        <input type="hidden" id="jcc_quote_id" value="0">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap mb-3 p-2" style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;gap:8px;">
+                            <div>
+                                <div style="font-size:11px;color:#1e40af;font-weight:600;">Unique JCC Reference Number</div>
+                                <div id="jcc_ref_display" style="font-size:14px;font-weight:700;color:#1e2560;">—</div>
+                            </div>
+                            <div id="jcc_status_badge" style="font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;background:#fef3c7;color:#92400e;">Draft</div>
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Customer Name <span class="text-danger">*</span></label>
+                                <input type="text" id="jcc_client_name" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Attention (Attn:)</label>
+                                <input type="text" id="jcc_attention" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Client Address</label>
+                                <textarea id="jcc_client_address" rows="2" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;"></textarea>
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Client Phone</label>
+                                <input type="text" id="jcc_contact_no" class="form-control form-control-sm mb-2" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Delivery Date</label>
+                                <input type="date" id="jcc_delivery_date" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Quotation Reference</label>
+                                <input type="text" id="jcc_quotation_ref" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Payment Terms</label>
+                                <input type="text" id="jcc_payment_terms" class="form-control form-control-sm" placeholder="e.g. Payment to be made in advance / on completion" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                        </div>
+
+                        <div class="mt-2 mb-2 d-flex justify-content-between align-items-center">
+                            <label class="font-weight-bold text-dark mb-0" style="font-size:12.5px;">Scope of Work (pulled from Quotation)</label>
+                            <button type="button" id="btn_jcc_add_row" class="btn btn-outline-primary btn-xs" style="font-size:11px;padding:3px 9px;border-radius:6px;">+ Add Row</button>
+                        </div>
+                        <div class="table-responsive" style="border:1px solid #cbd5e1;border-radius:8px;background:#fff;">
+                            <table class="table table-sm jcc-scope-table" style="font-size:12px;">
+                                <thead style="background:#3b69b8;color:#fff;">
+                                    <tr>
+                                        <th style="width:11%;">Qty.</th>
+                                        <th style="width:37%;">Description of Work</th>
+                                        <th style="width:15%;">Job Status</th>
+                                        <th style="width:15%;">Date</th>
+                                        <th style="width:17%;text-align:right;">Project Value</th>
+                                        <th style="width:5%;"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="jcc_items_tbody"></tbody>
+                            </table>
+                        </div>
+
+                        <div class="row mt-3">
+                            <div class="col-md-6 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Remarks / Completion Notes (Optional)</label>
+                                <input type="text" id="jcc_notes" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Client Signed By (Optional)</label>
+                                <input type="text" id="jcc_client_signed_by" class="form-control form-control-sm" placeholder="Leave blank for client signature" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="font-weight-semibold text-dark" style="font-size:12px;margin-bottom:3px;">Client Signed Date</label>
+                                <input type="date" id="jcc_client_signed_date" class="form-control form-control-sm" style="border-radius:6px;border:1.5px solid #c2daeb;">
+                            </div>
+                        </div>
+                        <div id="jcc_signed_upload_section" class="mt-2 p-2" style="display:none;background:#f0f9ff;border:1px solid #bae6fd;border-radius:8px;">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap" style="gap:8px;">
+                                <div>
+                                    <label class="font-weight-semibold text-dark d-block" style="font-size:12px;margin-bottom:3px;">
+                                        <i class="icon-attachment mr-1 text-primary"></i> Client Signed JCC Copy (PDF / PNG / JPG)
+                                    </label>
+                                    <input type="file" id="modal_jcc_signed_file" accept=".pdf,image/*" class="form-control-file" style="font-size:12px;">
+                                </div>
+                                <div class="d-flex align-items-center flex-wrap" style="gap:8px;">
+                                    <span id="jcc_signed_existing_link"></span>
+                                    <button type="button" id="btn_modal_upload_signed_jcc" class="btn btn-sm font-weight-semibold" style="background:#0A4174;color:#fff;border-radius:6px;padding:5px 12px;">
+                                        <i class="icon-upload mr-1"></i> Upload Signed JCC
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer d-flex justify-content-between align-items-center flex-wrap" style="background:#ffffff;border-top:1px solid #e8f0f6;padding:12px 22px;gap:8px;">
+                        <button type="button" class="btn btn-light btn-sm font-weight-semibold" data-dismiss="modal" style="border-radius:6px;padding:6px 16px;">
+                            Cancel
+                        </button>
+                        <div class="d-flex align-items-center flex-wrap" style="gap:8px;">
+                            <button type="button" id="btn_jcc_preview" class="btn btn-outline-secondary btn-sm font-weight-semibold" style="border-radius:6px;padding:6px 14px;display:none;">
+                                <i class="icon-eye mr-1"></i> Preview JCC
+                            </button>
+                            <button type="button" id="btn_jcc_issue" class="btn btn-primary btn-sm font-weight-semibold" style="background:#1e2560;border:none;border-radius:6px;padding:7px 16px;">
+                                <i class="icon-checkmark4 mr-1"></i> Issue JCC
+                            </button>
+                            <button type="button" id="btn_jcc_issue_download" class="btn btn-success btn-sm font-weight-semibold" style="background:linear-gradient(135deg, #059669 0%, #047857 100%);border:none;border-radius:6px;padding:7px 18px;">
+                                <i class="icon-download4 mr-1"></i> Issue &amp; Download PDF
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>

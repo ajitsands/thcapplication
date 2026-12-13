@@ -1484,7 +1484,7 @@
         const adminUser = isSessionAdmin();
         const can = {
             ed: st === "Draft",
-            del: st === "Draft" && adminUser,
+            del: st === "Draft",
             rev: (isPending(st) || st === "Not approved") && !apGrp,
             ap: isPending(st) || st === "Not approved" || (st === "Superseded" && !apGrp),
             no: isPending(st) || st === "Not approved",
@@ -1493,7 +1493,7 @@
             cm: st === "Approved",
             upo: st === "Approved" || st === "Completed",
             rvv: st === "Expired",
-            vd: !["Void", "Completed"].includes(st)
+            vd: !["Draft", "Void", "Completed"].includes(st)
         };
 
         const qNo = q.quotation_no || q.no;
@@ -1517,6 +1517,7 @@
                     ${can.del ? '<button class="d" id="del">Delete draft</button>' : ""}
                     ${can.rev ? `<button id="rv">Revise (R${nextRev})</button>` : ""}
                     ${can.cm ? '<button id="btn_mark_completed" class="p" style="background:linear-gradient(135deg, #059669 0%, #047857 100%);border-color:#059669;color:#fff;"><i class="icon-checkmark4 mr-1"></i> Completed</button>' : ""}
+                    ${st === "Completed" ? (q.jcc ? `<button id="btn_open_jcc" class="p" style="background:#1e2560;border-color:#1e2560;color:#fff;"><i class="icon-file-check mr-1"></i> JCC (${H(q.jcc.jcc_no)})</button><button id="btn_dl_jcc" class="p" style="background:#059669;border-color:#059669;color:#fff;"><i class="icon-download4 mr-1"></i> Download JCC</button>` : `<button id="btn_open_jcc" class="p" style="background:#1e2560;border-color:#1e2560;color:#fff;"><i class="icon-file-check mr-1"></i> Issue JCC</button>`) : ""}
                     ${can.rvv ? '<button id="btn_revive_quote" class="p" style="background:linear-gradient(135deg, #ea580c 0%, #c2410c 100%);border-color:#ea580c;color:#fff;"><i class="icon-history mr-1"></i> Revive Quote</button>' : ""}
                     ${can.vr ? '<button id="vr">Create variation</button>' : ""}
                     <button id="dp">Copy</button>
@@ -1585,8 +1586,50 @@
                                     ${q.completion_attachment ? `
                                         <div style="margin-top:6px;">
                                             <a href="../${H(q.completion_attachment)}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#059669;color:#ffffff;padding:4px 10px;font-size:11.5px;border-radius:6px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;box-shadow:0 1px 3px rgba(5,150,105,0.25);">
-                                                <i class="icon-attachment mr-1"></i> View Attachment (${H(q.completion_attachment.split('/').pop())})
+                                                <i class="icon-attachment mr-1"></i> View JC/SR/GRN/DN (${H(q.completion_attachment.split('/').pop())})
                                             </a>
+                                        </div>
+                                    ` : ''}
+                                    ${st === "Completed" ? `
+                                        <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #86efac;">
+                                            ${q.jcc ? `
+                                                <div style="font-weight:700;color:#1e2560;margin-bottom:3px;">
+                                                    <i class="icon-file-check mr-1"></i> JCC Ref: ${H(q.jcc.jcc_no)}
+                                                    <span style="font-size:10.5px;padding:2px 7px;border-radius:999px;background:#dbeafe;color:#1e40af;margin-left:4px;">${H(q.jcc.status || 'Issued')}</span>
+                                                </div>
+                                                ${q.jcc.issued_at ? `<div style="font-size:11.5px;color:#334155;">Issued on ${dmy(q.jcc.issued_at)}${q.jcc.issued_by ? ' by ' + H(q.jcc.issued_by) : ''}</div>` : ''}
+                                                ${q.jcc.signed_attachment ? `
+                                                    <div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                                        <a href="../${H(q.jcc.signed_attachment)}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#059669;color:#ffffff;padding:4px 10px;font-size:11.5px;border-radius:6px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">
+                                                            <i class="icon-attachment mr-1"></i> View Client Signed JCC (${H(q.jcc.signed_attachment.split('/').pop())})
+                                                        </a>
+                                                        ${q.jcc.client_signed_by ? `<span style="font-size:11px;color:#065f46;">Signed by <b>${H(q.jcc.client_signed_by)}</b>${q.jcc.client_signed_date ? ' on ' + dmy(q.jcc.client_signed_date) : ''}</span>` : ''}
+                                                    </div>
+                                                ` : ''}
+                                                <div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap;">
+                                                    <button type="button" id="btn_edit_jcc_card" class="btn btn-sm font-weight-semibold" style="background:#1e2560;color:#fff;padding:4px 10px;font-size:11.5px;border-radius:6px;">Edit / View JCC</button>
+                                                    <a href="print/print_jcc.php?quotation_id=${q.id}&preview=1" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#fff;color:#1e2560;border:1px solid #1e2560;padding:4px 10px;font-size:11.5px;border-radius:6px;text-decoration:none;">Preview JCC</a>
+                                                    <a href="print/print_jcc.php?quotation_id=${q.id}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#059669;color:#fff;padding:4px 10px;font-size:11.5px;border-radius:6px;text-decoration:none;">⬇ Download JCC PDF</a>
+                                                    <button type="button" id="btn_toggle_signed_jcc" class="btn btn-sm font-weight-semibold" style="background:#0A4174;color:#fff;padding:4px 10px;font-size:11.5px;border-radius:6px;">
+                                                        <i class="icon-upload mr-1"></i> ${q.jcc.signed_attachment ? 'Replace Signed JCC' : 'Upload Signed JCC'}
+                                                    </button>
+                                                </div>
+                                                <div id="signed_jcc_upload_box" hidden style="margin-top:8px;padding:10px;background:#ffffff;border:1px solid #bae6fd;border-radius:8px;">
+                                                    <div style="font-weight:600;font-size:12px;color:#0A4174;margin-bottom:6px;">Upload Client Signed JCC</div>
+                                                    <div class="g2" style="margin-bottom:6px;">
+                                                        <input type="text" id="inline_jcc_signed_by" placeholder="Client signed by (optional)" value="${H(q.jcc.client_signed_by || '')}" style="font-size:12px;padding:5px 8px;">
+                                                        <input type="date" id="inline_jcc_signed_date" value="${H(q.jcc.client_signed_date || TODAY)}" style="font-size:12px;padding:5px 8px;">
+                                                    </div>
+                                                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                                                        <input type="file" id="inline_jcc_signed_file" accept=".pdf,image/*" style="font-size:12px;flex:1;">
+                                                        <button type="button" id="btn_inline_upload_signed_jcc" class="btn btn-sm font-weight-semibold" style="background:#0A4174;color:#fff;padding:5px 12px;font-size:11.5px;border-radius:6px;">Upload</button>
+                                                    </div>
+                                                </div>
+                                            ` : `
+                                                <button type="button" id="btn_create_jcc_card" class="btn btn-sm font-weight-semibold" style="background:#1e2560;color:#fff;padding:4px 10px;font-size:11.5px;border-radius:6px;">
+                                                    <i class="icon-file-check mr-1"></i> Create &amp; Issue JCC
+                                                </button>
+                                            `}
                                         </div>
                                     ` : ''}
                                 </div>
@@ -1770,7 +1813,42 @@
                 if ($("#comp_date")) $("#comp_date").value = TODAY;
                 if ($("#comp_notes")) $("#comp_notes").value = q.completion_notes || "";
                 if ($("#comp_attachment")) $("#comp_attachment").value = "";
+                if ($("#comp_open_jcc_after")) $("#comp_open_jcc_after").checked = false;
                 showModal("#modal_quote_completion");
+            };
+        }
+
+        if ($("#btn_open_jcc")) {
+            $("#btn_open_jcc").onclick = () => openJccModal(q.id);
+        }
+        if ($("#btn_edit_jcc_card")) {
+            $("#btn_edit_jcc_card").onclick = () => openJccModal(q.id);
+        }
+
+        if ($("#btn_toggle_signed_jcc")) {
+            $("#btn_toggle_signed_jcc").onclick = () => {
+                const box = $("#signed_jcc_upload_box");
+                if (box) box.hidden = !box.hidden;
+            };
+        }
+
+        if ($("#btn_inline_upload_signed_jcc")) {
+            $("#btn_inline_upload_signed_jcc").onclick = () => {
+                uploadSignedJccFile({
+                    quotationId: q.id,
+                    fileInput: $("#inline_jcc_signed_file"),
+                    signedBy: ($("#inline_jcc_signed_by")?.value || "").trim(),
+                    signedDate: ($("#inline_jcc_signed_date")?.value || "").trim(),
+                    buttonEl: $("#btn_inline_upload_signed_jcc")
+                });
+            };
+        }
+        if ($("#btn_create_jcc_card")) {
+            $("#btn_create_jcc_card").onclick = () => openJccModal(q.id);
+        }
+        if ($("#btn_dl_jcc")) {
+            $("#btn_dl_jcc").onclick = () => {
+                window.open(`print/print_jcc.php?quotation_id=${encodeURIComponent(q.id)}`, "_blank");
             };
         }
 
@@ -2080,8 +2158,16 @@
                 <div>
                     <!-- Client Card -->
                     <div class="card pad">
-                        <div class="d-flex align-items-center justify-content-between mb-2 pb-1" style="border-bottom:2px solid var(--q-blue-ice);">
-                            <h2 style="margin:0;border:none;padding:0;">Client</h2>
+                        <div class="d-flex align-items-center justify-content-between mb-2 pb-1" style="border-bottom:2px solid var(--q-blue-ice);gap:8px;flex-wrap:wrap;">
+                            <div style="display:flex;align-items:center;gap:8px;">
+                                <h2 style="margin:0;border:none;padding:0;">Client</h2>
+                                ${(!seq && !(e.variation_no || e.vn)) ? `
+                                    <div style="display:inline-flex;border:1.5px solid #7BBDE8;border-radius:7px;overflow:hidden;background:#f8fafc;">
+                                        <button type="button" id="btn_switch_amc" style="border:none;padding:3px 10px;font-size:11.5px;font-weight:600;cursor:pointer;${isAmc ? 'background:#0A4174;color:#fff;' : 'background:transparent;color:#475569;'}">AMC</button>
+                                        <button type="button" id="btn_switch_non_amc" style="border:none;padding:3px 10px;font-size:11.5px;font-weight:600;cursor:pointer;${!isAmc ? 'background:#0A4174;color:#fff;' : 'background:transparent;color:#475569;'}">Non-AMC</button>
+                                    </div>
+                                ` : ''}
+                            </div>
                             <div style="display:flex;gap:6px;align-items:center;">
                                 <button type="button" id="btn_add_new_customer" class="btn btn-sm" style="font-size:12px;padding:4px 11px;border-radius:7px;background:#eef6fc;border:1.5px solid #7BBDE8;color:#0A4174;font-weight:600;display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
                                     <i class="icon-user-plus" style="font-size:13px;color:#0A4174;"></i> + Add Customer
@@ -2462,6 +2548,28 @@
             };
         }
 
+        const switchClientType = function (targetAmc) {
+            if (xIsAmc(ED) === !!targetAmc) return;
+            ED.is_amc = targetAmc ? 1 : 0;
+            ED.amc = !!targetAmc;
+            ED.client_code = "";
+            ED.code = "";
+            ED.client_name = "";
+            ED.client = "";
+            ED.client_address = "";
+            ED.addr = "";
+            ED.contact_no = "";
+            ED.contact = "";
+            ED.attention = "";
+            ED.attn = "";
+            edit();
+            toast("Switched to " + (targetAmc ? "AMC client" : "Non-AMC client"));
+        };
+        const btnSwitchAmc = $("#btn_switch_amc");
+        if (btnSwitchAmc) btnSwitchAmc.onclick = () => switchClientType(true);
+        const btnSwitchNonAmc = $("#btn_switch_non_amc");
+        if (btnSwitchNonAmc) btnSwitchNonAmc.onclick = () => switchClientType(false);
+
         const updateEditCustomerButtonVisibility = function () {
             const btnEdit = $("#btn_edit_current_customer");
             if (!btnEdit) return;
@@ -2770,7 +2878,7 @@
             const sDiscAmt = discAmount(ED);
             const sNet = netAmt(ED);
             const sTot = tot(ED);
-            const sVat = (ED.vat_rate !== undefined ? ED.vat_rate : (ED.vat || 10));
+            const sVat = (ED.vat_rate !== undefined ? +ED.vat_rate : (ED.vat !== undefined ? +ED.vat : 10));
             const sVatVal = (sNet * sVat) / 100;
 
             if (sDiscAmt > 0) {
@@ -5272,11 +5380,15 @@
 
                     if (res && res.status === "success") {
                         toast(res.message || "Quotation marked as Completed!");
+                        const openJccAfter = $("#comp_open_jcc_after") && $("#comp_open_jcc_after").checked;
                         apiCall("get_quotation", { id: quoteId }, "GET").then(fresh => {
                             if (fresh && fresh.quotation) {
                                 const idx = Q.findIndex(x => x.id == quoteId);
                                 if (idx !== -1) Q[idx] = fresh.quotation;
                                 vq(quoteId);
+                                if (openJccAfter) {
+                                    openJccModal(quoteId);
+                                }
                             } else {
                                 go("log");
                             }
@@ -5340,6 +5452,289 @@
                 });
             };
         }
+
+        $$("#modal_quote_jcc [data-dismiss='modal']").forEach(btn => {
+            btn.onclick = () => hideModal("#modal_quote_jcc");
+        });
+
+        const btnJccAddRow = $("#btn_jcc_add_row");
+        if (btnJccAddRow) {
+            btnJccAddRow.onclick = () => {
+                const tbody = $("#jcc_items_tbody");
+                if (!tbody) return;
+                const rowCount = tbody.querySelectorAll("tr").length + 1;
+                const delivVal = $("#jcc_delivery_date") ? $("#jcc_delivery_date").value : TODAY;
+                const dateStr = delivVal ? dmy(delivVal) : dmy(TODAY);
+                const tr = document.createElement("tr");
+                tr.innerHTML = jccRowHtml({
+                    qty: String(rowCount).padStart(2, "0") + ".",
+                    description: "",
+                    job_status: "Completed",
+                    date: dateStr,
+                    project_value: "0.000"
+                });
+                tbody.appendChild(tr);
+                bindJccRowRemove(tr);
+            };
+        }
+
+        const btnJccIssue = $("#btn_jcc_issue");
+        if (btnJccIssue) {
+            btnJccIssue.onclick = () => submitJccForm(false);
+        }
+
+        const btnJccIssueDl = $("#btn_jcc_issue_download");
+        if (btnJccIssueDl) {
+            btnJccIssueDl.onclick = () => submitJccForm(true);
+        }
+
+        const btnJccPreview = $("#btn_jcc_preview");
+        if (btnJccPreview) {
+            btnJccPreview.onclick = () => {
+                const qId = parseInt($("#jcc_quote_id") ? $("#jcc_quote_id").value : 0) || 0;
+                if (qId) {
+                    window.open(`print/print_jcc.php?quotation_id=${encodeURIComponent(qId)}&preview=1`, "_blank");
+                }
+            };
+        }
+
+        const btnModalUploadSignedJcc = $("#btn_modal_upload_signed_jcc");
+        if (btnModalUploadSignedJcc) {
+            btnModalUploadSignedJcc.onclick = () => {
+                const qId = parseInt($("#jcc_quote_id") ? $("#jcc_quote_id").value : 0) || 0;
+                uploadSignedJccFile({
+                    quotationId: qId,
+                    fileInput: $("#modal_jcc_signed_file"),
+                    signedBy: ($("#jcc_client_signed_by")?.value || "").trim(),
+                    signedDate: ($("#jcc_client_signed_date")?.value || "").trim(),
+                    buttonEl: btnModalUploadSignedJcc,
+                    onSuccess: res => {
+                        const linkEl = $("#jcc_signed_existing_link");
+                        if (linkEl && res.signed_attachment) {
+                            linkEl.innerHTML = `<a href="../${H(res.signed_attachment)}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#059669;color:#fff;border-radius:6px;padding:4px 10px;text-decoration:none;"><i class="icon-attachment mr-1"></i> View Signed JCC</a>`;
+                        }
+                        if ($("#modal_jcc_signed_file")) $("#modal_jcc_signed_file").value = "";
+                    }
+                });
+            };
+        }
+    }
+
+    function jccRowHtml(it) {
+        return `
+            <td><input type="text" class="form-control form-control-sm jcc-qty" value="${H(it.qty || "01.")}"></td>
+            <td><textarea rows="2" class="form-control form-control-sm jcc-desc">${H(it.description || "")}</textarea></td>
+            <td><input type="text" class="form-control form-control-sm jcc-status" value="${H(it.job_status || "Completed")}"></td>
+            <td><input type="text" class="form-control form-control-sm jcc-date" value="${H(it.date || "")}"></td>
+            <td><input type="text" class="form-control form-control-sm jcc-val text-right" value="${H(it.project_value || "0.000")}"></td>
+            <td class="text-center align-middle"><button type="button" class="btn btn-xs btn-link text-danger jcc-del-row" title="Remove row" style="padding:2px 4px;">&times;</button></td>
+        `;
+    }
+
+    function bindJccRowRemove(tr) {
+        const delBtn = tr.querySelector(".jcc-del-row");
+        if (delBtn) {
+            delBtn.onclick = () => {
+                const tbody = $("#jcc_items_tbody");
+                if (tbody && tbody.querySelectorAll("tr").length > 1) {
+                    tr.remove();
+                } else {
+                    toast("At least one scope item is required.");
+                }
+            };
+        }
+    }
+
+    function openJccModal(quoteId) {
+        if (!quoteId) return;
+        apiCall("get_jcc", { quotation_id: quoteId }, "GET").then(res => {
+            if (!res || res.status !== "success" || !res.jcc) {
+                toast((res && res.message) || "Failed to load JCC form.");
+                return;
+            }
+            const j = res.jcc;
+            if ($("#jcc_quote_id")) $("#jcc_quote_id").value = quoteId;
+            if ($("#jcc_ref_display")) $("#jcc_ref_display").textContent = j.jcc_no || "—";
+            const badge = $("#jcc_status_badge");
+            if (badge) {
+                const isIssued = !j.is_new && j.status === "Issued";
+                badge.textContent = isIssued ? "Issued" : "New / Draft";
+                badge.style.background = isIssued ? "#d1fae5" : "#fef3c7";
+                badge.style.color = isIssued ? "#065f46" : "#92400e";
+            }
+            if ($("#btn_jcc_preview")) {
+                $("#btn_jcc_preview").style.display = (!j.is_new && j.status === "Issued") ? "inline-block" : "none";
+            }
+            const signedUploadSec = $("#jcc_signed_upload_section");
+            if (signedUploadSec) {
+                const isIssued = !j.is_new && j.status === "Issued";
+                signedUploadSec.style.display = isIssued ? "block" : "none";
+                if ($("#modal_jcc_signed_file")) $("#modal_jcc_signed_file").value = "";
+                const linkEl = $("#jcc_signed_existing_link");
+                if (linkEl) {
+                    linkEl.innerHTML = j.signed_attachment
+                        ? `<a href="../${H(j.signed_attachment)}" target="_blank" class="btn btn-sm font-weight-semibold" style="background:#059669;color:#fff;border-radius:6px;padding:4px 10px;text-decoration:none;"><i class="icon-attachment mr-1"></i> View Signed JCC</a>`
+                        : "";
+                }
+            }
+
+            if ($("#jcc_client_name")) $("#jcc_client_name").value = j.client_name || "";
+            if ($("#jcc_attention")) $("#jcc_attention").value = j.attention || "";
+            if ($("#jcc_client_address")) $("#jcc_client_address").value = j.client_address || "";
+            if ($("#jcc_contact_no")) $("#jcc_contact_no").value = j.contact_no || "";
+            if ($("#jcc_delivery_date")) $("#jcc_delivery_date").value = j.delivery_date || TODAY;
+            if ($("#jcc_quotation_ref")) $("#jcc_quotation_ref").value = j.quotation_ref || "";
+            if ($("#jcc_payment_terms")) $("#jcc_payment_terms").value = j.payment_terms || "";
+            if ($("#jcc_notes")) $("#jcc_notes").value = j.notes || "";
+            if ($("#jcc_client_signed_by")) $("#jcc_client_signed_by").value = j.client_signed_by || "";
+            if ($("#jcc_client_signed_date")) $("#jcc_client_signed_date").value = j.client_signed_date || "";
+
+            const tbody = $("#jcc_items_tbody");
+            if (tbody) {
+                tbody.innerHTML = "";
+                const items = Array.isArray(j.items) ? j.items : [];
+                items.forEach(it => {
+                    const tr = document.createElement("tr");
+                    tr.innerHTML = jccRowHtml(it);
+                    tbody.appendChild(tr);
+                    bindJccRowRemove(tr);
+                });
+            }
+            showModal("#modal_quote_jcc");
+        }).catch(() => toast("Error loading JCC form."));
+    }
+
+    function submitJccForm(downloadAfter) {
+        const quoteId = parseInt($("#jcc_quote_id") ? $("#jcc_quote_id").value : 0) || 0;
+        if (!quoteId) return toast("Invalid quotation ID");
+        const clientName = ($("#jcc_client_name") ? $("#jcc_client_name").value : "").trim();
+        if (!clientName) return toast("Customer name is required");
+
+        const items = [];
+        $$("#jcc_items_tbody tr").forEach(tr => {
+            const desc = (tr.querySelector(".jcc-desc")?.value || "").trim();
+            if (!desc) return;
+            items.push({
+                qty: (tr.querySelector(".jcc-qty")?.value || "01.").trim(),
+                description: desc,
+                job_status: (tr.querySelector(".jcc-status")?.value || "Completed").trim(),
+                date: (tr.querySelector(".jcc-date")?.value || "").trim(),
+                project_value: (tr.querySelector(".jcc-val")?.value || "0.000").trim()
+            });
+        });
+        if (!items.length) return toast("Please include at least one scope of work item.");
+
+        const active = getActiveUserProfile();
+        const payload = {
+            action: "save_jcc",
+            quotation_id: quoteId,
+            status: "Issued",
+            client_name: clientName,
+            attention: ($("#jcc_attention")?.value || "").trim(),
+            client_address: ($("#jcc_client_address")?.value || "").trim(),
+            contact_no: ($("#jcc_contact_no")?.value || "").trim(),
+            delivery_date: ($("#jcc_delivery_date")?.value || "").trim() || TODAY,
+            quotation_ref: ($("#jcc_quotation_ref")?.value || "").trim(),
+            payment_terms: ($("#jcc_payment_terms")?.value || "").trim(),
+            notes: ($("#jcc_notes")?.value || "").trim(),
+            client_signed_by: ($("#jcc_client_signed_by")?.value || "").trim(),
+            client_signed_date: ($("#jcc_client_signed_date")?.value || "").trim(),
+            items: items,
+            acting_user_code: active.code,
+            acting_user_name: active.name,
+            acting_user_title: active.title
+        };
+
+        const btn = downloadAfter ? $("#btn_jcc_issue_download") : $("#btn_jcc_issue");
+        const origHtml = btn ? btn.innerHTML : "";
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = `<i class="icon-spinner2 spinner mr-1"></i> Issuing...`;
+        }
+
+        fetch(API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        })
+        .then(r => r.json())
+        .then(res => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+            if (res && res.status === "success") {
+                toast(res.message || "JCC issued successfully!");
+                hideModal("#modal_quote_jcc");
+                if (downloadAfter) {
+                    window.open(`print/print_jcc.php?quotation_id=${encodeURIComponent(quoteId)}`, "_blank");
+                }
+                apiCall("get_quotation", { id: quoteId }, "GET").then(fresh => {
+                    if (fresh && fresh.quotation) {
+                        const idx = Q.findIndex(x => x.id == quoteId);
+                        if (idx !== -1) Q[idx] = fresh.quotation;
+                        vq(quoteId);
+                    }
+                });
+            } else {
+                toast((res && res.message) || "Failed to issue JCC");
+            }
+        })
+        .catch(() => {
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+            toast("Network error while issuing JCC.");
+        });
+    }
+
+    function uploadSignedJccFile({ quotationId, fileInput, signedBy, signedDate, buttonEl, onSuccess }) {
+        if (!quotationId) return toast("Invalid quotation ID");
+        const file = (fileInput && fileInput.files && fileInput.files[0]) ? fileInput.files[0] : null;
+        if (!file) return toast("Please select the client-signed JCC file (PDF, PNG, or JPG)");
+
+        const origHtml = buttonEl ? buttonEl.innerHTML : "";
+        if (buttonEl) {
+            buttonEl.disabled = true;
+            buttonEl.innerHTML = `<i class="icon-spinner2 spinner mr-1"></i> Uploading...`;
+        }
+
+        const fd = new FormData();
+        fd.append("action", "upload_signed_jcc");
+        fd.append("quotation_id", quotationId);
+        fd.append("client_signed_by", signedBy || "");
+        fd.append("client_signed_date", signedDate || "");
+        fd.append("signed_jcc_file", file);
+
+        fetch(API_URL, { method: "POST", body: fd })
+            .then(r => r.json())
+            .then(res => {
+                if (buttonEl) {
+                    buttonEl.disabled = false;
+                    buttonEl.innerHTML = origHtml;
+                }
+                if (res && res.status === "success") {
+                    toast(res.message || "Signed JCC uploaded successfully.");
+                    if (typeof onSuccess === "function") onSuccess(res);
+                    apiCall("get_quotation", { id: quotationId }, "GET").then(fresh => {
+                        if (fresh && fresh.quotation) {
+                            const idx = Q.findIndex(x => x.id == quotationId);
+                            if (idx !== -1) Q[idx] = fresh.quotation;
+                            vq(quotationId);
+                        }
+                    });
+                } else {
+                    toast((res && res.message) || "Failed to upload signed JCC");
+                }
+            })
+            .catch(() => {
+                if (buttonEl) {
+                    buttonEl.disabled = false;
+                    buttonEl.innerHTML = origHtml;
+                }
+                toast("Network error while uploading signed JCC.");
+            });
     }
 
     // ==========================================
@@ -5411,7 +5806,8 @@
         }
         const vatEl = $('[data-k="vat_rate"]');
         if (vatEl) {
-            ED.vat_rate = +vatEl.value || 10;
+            const parsedVat = parseFloat(vatEl.value);
+            ED.vat_rate = isNaN(parsedVat) ? 10 : parsedVat;
             ED.vat = ED.vat_rate;
         }
         const notesEl = $('#inp_internal_notes');
@@ -5466,7 +5862,7 @@
             acting_user_title: active.title,
             user_phone: ED.user_phone || "",
             include_user_phone: ED.include_user_phone ? 1 : 0,
-            vat_rate: ED.vat_rate !== undefined ? ED.vat_rate : (ED.vat || 10),
+            vat_rate: ED.vat_rate !== undefined ? +ED.vat_rate : (ED.vat !== undefined ? +ED.vat : 10),
             discount_type: ED.discount_type || "amount",
             discount_value: ED.discount_value !== undefined ? +ED.discount_value : (ED.discount !== undefined ? +ED.discount : 0),
             discount_amount: discAmount(ED),

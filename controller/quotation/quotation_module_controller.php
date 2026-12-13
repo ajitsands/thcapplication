@@ -90,6 +90,7 @@ class QuotationModuleController
     ];
 
     private $stampSignConfigFile;
+    private $jccFallbackFile;
     private $defaultStampSignConfig = [
         'show_stamp' => 1,
         'show_signature' => 1,
@@ -107,6 +108,7 @@ class QuotationModuleController
         $this->unitsFallbackFile = __DIR__ . '/../../scratch/quotation_units.json';
         $this->footerConfigFile = __DIR__ . '/../../scratch/quotation_footer_config.json';
         $this->stampSignConfigFile = __DIR__ . '/../../scratch/quotation_stamp_sign_config.json';
+        $this->jccFallbackFile = __DIR__ . '/../../scratch/quotation_jcc.json';
         $this->initDbConnection();
         $this->ensureSchemaAndData();
     }
@@ -320,6 +322,35 @@ class QuotationModuleController
             @mysqli_query($this->db, "INSERT INTO `tbl_quotation_settings_v2` (`setting_key`, `setting_value`) 
                 VALUES ('quotation_starting_seq', '9866') 
                 ON DUPLICATE KEY UPDATE `setting_value` = IF(CAST(`setting_value` AS UNSIGNED) < 9866, '9866', `setting_value`)");
+
+            // JCC (Job Completion Certificate) table
+            $jccSql = "CREATE TABLE IF NOT EXISTS `tbl_quotation_jcc` (
+                `id` INT(11) NOT NULL AUTO_INCREMENT,
+                `quotation_id` INT(11) NOT NULL,
+                `jcc_seq_no` INT(11) NOT NULL,
+                `jcc_no` VARCHAR(100) NOT NULL,
+                `status` ENUM('Draft','Issued') NOT NULL DEFAULT 'Issued',
+                `client_name` VARCHAR(255) NOT NULL DEFAULT '',
+                `client_address` TEXT,
+                `attention` VARCHAR(255) DEFAULT '',
+                `contact_no` VARCHAR(100) DEFAULT '',
+                `payment_terms` TEXT,
+                `delivery_date` DATE DEFAULT NULL,
+                `quotation_ref` VARCHAR(255) DEFAULT '',
+                `items_json` LONGTEXT,
+                `notes` TEXT,
+                `client_signed_by` VARCHAR(255) DEFAULT '',
+                `client_signed_date` DATE DEFAULT NULL,
+                `signed_attachment` VARCHAR(500) DEFAULT '',
+                `issued_by` VARCHAR(255) DEFAULT '',
+                `issued_at` DATETIME DEFAULT NULL,
+                `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                UNIQUE KEY `idx_jcc_quotation` (`quotation_id`),
+                UNIQUE KEY `idx_jcc_no` (`jcc_no`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+            @mysqli_query($this->db, $jccSql);
 
             // Do not automatically re-seed demo data if the administrator clears the table.
             // Demo data can be manually seeded by visiting with ?action=seed_demo_data if needed.
@@ -668,6 +699,18 @@ class QuotationModuleController
 
                 case 'mark_completed':
                     $this->markCompleted();
+                    break;
+
+                case 'get_jcc':
+                    $this->getJcc();
+                    break;
+
+                case 'save_jcc':
+                    $this->saveJcc();
+                    break;
+
+                case 'upload_signed_jcc':
+                    $this->uploadSignedJcc();
                     break;
 
                 case 'upload_approval_doc':
@@ -1259,6 +1302,7 @@ class QuotationModuleController
 
             $qRes = @mysqli_query($this->db, "SELECT * FROM tbl_quotations_v2 ORDER BY id DESC");
             if ($qRes) {
+                $jccByQuote = $this->getAllJccMap();
                 $itemsByQuote = [];
                 $iRes = @mysqli_query($this->db, "SELECT * FROM tbl_quotation_items_v2 ORDER BY quotation_id ASC, sort_order ASC, item_id ASC");
                 if ($iRes) {
@@ -1343,14 +1387,22 @@ class QuotationModuleController
                         "approval" => $appr,
                         "log" => $activity,
                         "activity" => $activity,
-                        "items" => $items
+                        "items" => $items,
+                        "jcc" => $jccByQuote[(int)$r['id']] ?? null
                     ];
                 }
             }
             return $list;
         }
 
-        return $this->getJsonQuotations();
+        $jsonList = $this->getJsonQuotations();
+        $jccByQuote = $this->getAllJccMap();
+        foreach ($jsonList as &$jq) {
+            $jid = (int)($jq['id'] ?? 0);
+            $jq['jcc'] = $jccByQuote[$jid] ?? null;
+        }
+        unset($jq);
+        return $jsonList;
     }
 
     public function fetchUnitsList(): array
@@ -2765,6 +2817,10 @@ class QuotationModuleController
 
         // Void quotation (Requires mandatory reason / remark, logged in activity)
         if (strtolower($status) === 'void' || $action === 'void') {
+            if ($currentStatus === 'Draft') {
+                echo json_encode(["status" => "error", "message" => "Draft quotations should be deleted instead of voided."]);
+                return;
+            }
             if (empty($reason)) {
                 echo json_encode(["status" => "error", "message" => "A remark / reason is required to void the quotation."]);
                 return;
@@ -3166,19 +3222,29 @@ class QuotationModuleController
             echo json_encode(["status" => "error", "message" => "Invalid draft ID"]);
             return;
         }
-        $actUser = $this->getEffectiveActingUser();
-        if (empty($actUser['is_admin'])) {
-            echo json_encode(["status" => "error", "message" => "Permission denied. Only Administrator can delete draft quotations."]);
-            return;
-        }
         if ($this->isDbConnected) {
+            $chkRes = mysqli_query($this->db, "SELECT status FROM tbl_quotations_v2 WHERE id = $id LIMIT 1");
+            $chkRow = $chkRes ? mysqli_fetch_assoc($chkRes) : null;
+            if (!$chkRow || $chkRow['status'] !== 'Draft') {
+                echo json_encode(["status" => "error", "message" => "Only draft quotations can be deleted."]);
+                return;
+            }
             mysqli_query($this->db, "DELETE FROM tbl_quotation_items_v2 WHERE quotation_id = $id");
             mysqli_query($this->db, "DELETE FROM tbl_quotations_v2 WHERE id = $id AND status = 'Draft'");
         } else {
             $quotes = $this->getJsonQuotations();
-            $quotes = array_filter($quotes, function ($q) use ($id) {
-                return !($q['id'] == $id && $q['status'] === 'Draft');
+            $foundDraft = false;
+            $quotes = array_filter($quotes, function ($q) use ($id, &$foundDraft) {
+                if ($q['id'] == $id && $q['status'] === 'Draft') {
+                    $foundDraft = true;
+                    return false;
+                }
+                return true;
             });
+            if (!$foundDraft) {
+                echo json_encode(["status" => "error", "message" => "Only draft quotations can be deleted."]);
+                return;
+            }
             $this->saveJsonQuotations(array_values($quotes));
         }
 
@@ -3454,6 +3520,510 @@ class QuotationModuleController
         }
 
         return $items;
+    }
+
+    private function getJsonJccList(): array
+    {
+        if (!file_exists($this->jccFallbackFile)) return [];
+        $data = json_decode(@file_get_contents($this->jccFallbackFile), true);
+        return is_array($data) ? $data : [];
+    }
+
+    private function saveJsonJccList(array $list): void
+    {
+        @file_put_contents($this->jccFallbackFile, json_encode(array_values($list), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+    }
+
+    private function getAllJccMap(): array
+    {
+        $map = [];
+        if ($this->isDbConnected) {
+            $res = @mysqli_query($this->db, "SELECT * FROM `tbl_quotation_jcc`");
+            if ($res) {
+                while ($r = mysqli_fetch_assoc($res)) {
+                    $qid = (int)$r['quotation_id'];
+                    $items = json_decode($r['items_json'] ?? '[]', true);
+                    if (!is_array($items)) $items = [];
+                    $map[$qid] = [
+                        'id' => (int)$r['id'],
+                        'quotation_id' => $qid,
+                        'jcc_seq_no' => (int)$r['jcc_seq_no'],
+                        'jcc_no' => $r['jcc_no'],
+                        'status' => $r['status'],
+                        'client_name' => $this->cleanUtf8Text($r['client_name']),
+                        'client_address' => $this->cleanUtf8Text($r['client_address']),
+                        'attention' => $this->cleanUtf8Text($r['attention']),
+                        'contact_no' => $this->cleanUtf8Text($r['contact_no']),
+                        'payment_terms' => $this->cleanUtf8Text($r['payment_terms']),
+                        'delivery_date' => $r['delivery_date'],
+                        'quotation_ref' => $this->cleanUtf8Text($r['quotation_ref']),
+                        'items' => $items,
+                        'notes' => $this->cleanUtf8Text($r['notes']),
+                        'client_signed_by' => $this->cleanUtf8Text($r['client_signed_by']),
+                        'client_signed_date' => $r['client_signed_date'],
+                        'signed_attachment' => $r['signed_attachment'] ?? '',
+                        'issued_by' => $r['issued_by'] ?? '',
+                        'issued_at' => $r['issued_at'] ?? null
+                    ];
+                }
+            }
+            return $map;
+        }
+
+        foreach ($this->getJsonJccList() as $r) {
+            $qid = (int)($r['quotation_id'] ?? 0);
+            if ($qid > 0) $map[$qid] = $r;
+        }
+        return $map;
+    }
+
+    private function getNextJccSequenceNumber(): int
+    {
+        $startSeq = 1001;
+        if ($this->isDbConnected) {
+            $maxRes = @mysqli_query($this->db, "SELECT MAX(jcc_seq_no) AS max_seq FROM `tbl_quotation_jcc`");
+            if ($maxRes && ($mRow = mysqli_fetch_assoc($maxRes))) {
+                $dbMax = !empty($mRow['max_seq']) ? (int)$mRow['max_seq'] : 0;
+                return ($dbMax >= $startSeq) ? ($dbMax + 1) : $startSeq;
+            }
+            return $startSeq;
+        }
+
+        $maxSeq = $startSeq - 1;
+        foreach ($this->getJsonJccList() as $j) {
+            if (!empty($j['jcc_seq_no']) && (int)$j['jcc_seq_no'] > $maxSeq) {
+                $maxSeq = (int)$j['jcc_seq_no'];
+            }
+        }
+        return $maxSeq + 1;
+    }
+
+    private function formatJccNo(string $userCode, int $seqNo, ?string $dateStr = null): string
+    {
+        $uc = strtoupper(trim($userCode)) ?: 'THC';
+        $ts = $dateStr ? strtotime($dateStr) : time();
+        if (!$ts) $ts = time();
+        $mmyy = date('my', $ts);
+        $padded = str_pad((string)$seqNo, 4, '0', STR_PAD_LEFT);
+        return "CG/THC/{$uc}/JCC/{$padded}/{$mmyy}";
+    }
+
+    private function buildDefaultJccFromQuote(array $q): array
+    {
+        $compRaw = $q['completion_date'] ?? '';
+        $deliveryDate = $compRaw ? substr((string)$compRaw, 0, 10) : date('Y-m-d');
+        $dateDmy = date('d/m/Y', strtotime($deliveryDate) ?: time());
+
+        $qNo = $q['quotation_no'] ?? '';
+        $seqNo = $q['seq_no'] ?? '';
+        $refLabel = $qNo ? "As per the Quotation. {$qNo}" : ($seqNo ? "As per the Quotation. {$seqNo}" : "As per Quotation");
+
+        // Extract payment terms if present in quotation terms
+        $paymentTerms = '';
+        $terms = $q['terms'] ?? [];
+        if (is_array($terms)) {
+            foreach ($terms as $t) {
+                $ts = is_string($t) ? trim($t) : '';
+                if ($ts !== '' && stripos($ts, 'payment') !== false) {
+                    $paymentTerms = $ts;
+                    break;
+                }
+            }
+        }
+
+        // Pull scope of work items from quotation
+        $jccItems = [];
+        $qItems = $q['items'] ?? [];
+        $isMerged = !empty($q['merge_items']);
+        if ($isMerged) {
+            $desc = trim((string)($q['subject'] ?? ''));
+            if ($desc === '' && !empty($qItems)) {
+                $parts = [];
+                foreach ($qItems as $it) {
+                    $d = trim((string)($it['description'] ?? ''));
+                    if ($d !== '') $parts[] = $d;
+                }
+                $desc = implode("\n", $parts);
+            }
+            if ($qNo) {
+                $desc = $desc ? "{$desc} (as per qtn {$qNo})" : "Works as per qtn {$qNo}";
+            }
+            $val = (float)($q['total_incl_vat'] ?? 0);
+            $jccItems[] = [
+                'qty' => '01.',
+                'description' => $desc ?: 'Completed works as per quotation',
+                'job_status' => 'Completed',
+                'date' => $dateDmy,
+                'project_value' => number_format($val, 3, '.', '')
+            ];
+        } else {
+            $rowIdx = 1;
+            foreach ($qItems as $it) {
+                if (!empty($it['merge_with_prev'])) continue;
+                $qQty = (float)($it['quantity'] ?? 1);
+                $qUnit = trim((string)($it['unit'] ?? ''));
+                $qtyStr = (strtolower($qUnit) === 'lumpsum' && $qQty == 1.0)
+                    ? str_pad((string)$rowIdx, 2, '0', STR_PAD_LEFT) . '.'
+                    : (rtrim(rtrim(number_format($qQty, 3, '.', ''), '0'), '.') . ($qUnit ? ' ' . $qUnit : ''));
+                $jccItems[] = [
+                    'qty' => $qtyStr,
+                    'description' => trim((string)($it['description'] ?? '')),
+                    'job_status' => 'Completed',
+                    'date' => $dateDmy,
+                    'project_value' => number_format((float)($it['total_price'] ?? 0), 3, '.', '')
+                ];
+                $rowIdx++;
+            }
+            if (empty($jccItems)) {
+                $jccItems[] = [
+                    'qty' => '01.',
+                    'description' => trim((string)($q['subject'] ?? '')) ?: "Works as per qtn {$qNo}",
+                    'job_status' => 'Completed',
+                    'date' => $dateDmy,
+                    'project_value' => number_format((float)($q['total_incl_vat'] ?? 0), 3, '.', '')
+                ];
+            }
+        }
+
+        $nextSeq = $this->getNextJccSequenceNumber();
+        $userCode = $q['user_code'] ?? ($this->getEffectiveActingUser()['code'] ?? 'THC');
+        $previewJccNo = $this->formatJccNo($userCode, $nextSeq, $deliveryDate);
+
+        return [
+            'id' => 0,
+            'quotation_id' => (int)$q['id'],
+            'jcc_seq_no' => $nextSeq,
+            'jcc_no' => $previewJccNo,
+            'status' => 'Draft',
+            'client_name' => $q['client_name'] ?? '',
+            'client_address' => $q['client_address'] ?? '',
+            'attention' => $q['attention'] ?? '',
+            'contact_no' => $q['contact_no'] ?? '',
+            'payment_terms' => $paymentTerms,
+            'delivery_date' => $deliveryDate,
+            'quotation_ref' => $refLabel,
+            'items' => $jccItems,
+            'notes' => $q['completion_notes'] ?? '',
+            'client_signed_by' => '',
+            'client_signed_date' => '',
+            'signed_attachment' => '',
+            'issued_by' => '',
+            'issued_at' => null,
+            'is_new' => true
+        ];
+    }
+
+    private function getJcc()
+    {
+        $quotationId = (int)$this->getInputParam('quotation_id', $this->getInputParam('id', 0));
+        if ($quotationId <= 0) {
+            echo json_encode(["status" => "error", "message" => "Invalid quotation ID"]);
+            return;
+        }
+
+        $quotes = $this->fetchQuotationsList();
+        $target = null;
+        foreach ($quotes as $q) {
+            if ((int)$q['id'] === $quotationId) {
+                $target = $q;
+                break;
+            }
+        }
+        if (!$target) {
+            echo json_encode(["status" => "error", "message" => "Quotation not found"]);
+            return;
+        }
+
+        $jccMap = $this->getAllJccMap();
+        if (isset($jccMap[$quotationId])) {
+            $jcc = $jccMap[$quotationId];
+            $jcc['is_new'] = false;
+        } else {
+            $jcc = $this->buildDefaultJccFromQuote($target);
+        }
+
+        echo json_encode([
+            "status" => "success",
+            "jcc" => $jcc,
+            "quotation_no" => $target['quotation_no'] ?? '',
+            "quotation_status" => $target['status'] ?? ''
+        ]);
+    }
+
+    private function saveJcc()
+    {
+        $quotationId = (int)$this->getInputParam('quotation_id', $this->getInputParam('id', 0));
+        if ($quotationId <= 0) {
+            echo json_encode(["status" => "error", "message" => "Invalid quotation ID"]);
+            return;
+        }
+
+        $quotes = $this->fetchQuotationsList();
+        $target = null;
+        foreach ($quotes as $q) {
+            if ((int)$q['id'] === $quotationId) {
+                $target = $q;
+                break;
+            }
+        }
+        if (!$target) {
+            echo json_encode(["status" => "error", "message" => "Quotation not found"]);
+            return;
+        }
+        if (($target['status'] ?? '') !== 'Completed') {
+            echo json_encode(["status" => "error", "message" => "JCC can only be created for Completed quotations."]);
+            return;
+        }
+
+        $curUser = $this->getEffectiveActingUser();
+        $userName = $curUser['name'];
+        $userCode = $target['user_code'] ?? $curUser['code'];
+
+        $jccMap = $this->getAllJccMap();
+        $existing = $jccMap[$quotationId] ?? null;
+
+        $statusInput = trim((string)$this->getInputParam('status', 'Issued'));
+        $status = ($statusInput === 'Draft') ? 'Draft' : 'Issued';
+
+        $clientName = trim((string)$this->getInputParam('client_name', $target['client_name'] ?? ''));
+        $clientAddress = trim((string)$this->getInputParam('client_address', $target['client_address'] ?? ''));
+        $attention = trim((string)$this->getInputParam('attention', $target['attention'] ?? ''));
+        $contactNo = trim((string)$this->getInputParam('contact_no', $target['contact_no'] ?? ''));
+        $paymentTerms = trim((string)$this->getInputParam('payment_terms', ''));
+        $deliveryDate = trim((string)$this->getInputParam('delivery_date', date('Y-m-d')));
+        if (strlen($deliveryDate) > 10) $deliveryDate = substr($deliveryDate, 0, 10);
+        if (!$deliveryDate) $deliveryDate = date('Y-m-d');
+        $quotationRef = trim((string)$this->getInputParam('quotation_ref', ''));
+        $notes = trim((string)$this->getInputParam('notes', ''));
+        $clientSignedBy = trim((string)$this->getInputParam('client_signed_by', ''));
+        $clientSignedDate = trim((string)$this->getInputParam('client_signed_date', ''));
+        if (strlen($clientSignedDate) > 10) $clientSignedDate = substr($clientSignedDate, 0, 10);
+
+        $itemsRaw = $this->getInputParam('items', []);
+        if (is_string($itemsRaw)) {
+            $itemsRaw = json_decode($itemsRaw, true);
+        }
+        $items = [];
+        if (is_array($itemsRaw)) {
+            foreach ($itemsRaw as $it) {
+                if (!is_array($it)) continue;
+                $desc = trim((string)($it['description'] ?? ''));
+                if ($desc === '') continue;
+                $items[] = [
+                    'qty' => trim((string)($it['qty'] ?? '01.')),
+                    'description' => $desc,
+                    'job_status' => trim((string)($it['job_status'] ?? 'Completed')) ?: 'Completed',
+                    'date' => trim((string)($it['date'] ?? date('d/m/Y'))),
+                    'project_value' => number_format((float)str_replace(',', '', (string)($it['project_value'] ?? 0)), 3, '.', '')
+                ];
+            }
+        }
+        $itemsJson = json_encode($items, JSON_UNESCAPED_UNICODE);
+
+        if ($existing) {
+            $jccSeqNo = (int)$existing['jcc_seq_no'];
+            $jccNo = $existing['jcc_no'];
+            $issuedBy = $existing['issued_by'] ?: ($status === 'Issued' ? $userName : '');
+            $issuedAt = $existing['issued_at'] ?: ($status === 'Issued' ? date('Y-m-d H:i:s') : null);
+            $signedAttachment = $existing['signed_attachment'] ?? '';
+        } else {
+            $jccSeqNo = $this->getNextJccSequenceNumber();
+            $jccNo = $this->formatJccNo($userCode, $jccSeqNo, $deliveryDate);
+            $issuedBy = ($status === 'Issued') ? $userName : '';
+            $issuedAt = ($status === 'Issued') ? date('Y-m-d H:i:s') : null;
+            $signedAttachment = '';
+        }
+
+        if ($status === 'Issued' && empty($issuedAt)) {
+            $issuedAt = date('Y-m-d H:i:s');
+            $issuedBy = $userName;
+        }
+
+        if ($this->isDbConnected) {
+            $escJccNo = mysqli_real_escape_string($this->db, $jccNo);
+            $escStatus = mysqli_real_escape_string($this->db, $status);
+            $escCName = mysqli_real_escape_string($this->db, $clientName);
+            $escCAddr = mysqli_real_escape_string($this->db, $clientAddress);
+            $escAttn = mysqli_real_escape_string($this->db, $attention);
+            $escPhone = mysqli_real_escape_string($this->db, $contactNo);
+            $escPTerms = mysqli_real_escape_string($this->db, $paymentTerms);
+            $escDeliv = mysqli_real_escape_string($this->db, $deliveryDate);
+            $escQRef = mysqli_real_escape_string($this->db, $quotationRef);
+            $escItems = mysqli_real_escape_string($this->db, $itemsJson);
+            $escNotes = mysqli_real_escape_string($this->db, $notes);
+            $escCSigBy = mysqli_real_escape_string($this->db, $clientSignedBy);
+            $csDateSql = $clientSignedDate ? ("'" . mysqli_real_escape_string($this->db, $clientSignedDate) . "'") : "NULL";
+            $escIssBy = mysqli_real_escape_string($this->db, $issuedBy);
+            $issAtSql = $issuedAt ? ("'" . mysqli_real_escape_string($this->db, $issuedAt) . "'") : "NULL";
+
+            if ($existing) {
+                $sql = "UPDATE `tbl_quotation_jcc` SET
+                    `status` = '$escStatus',
+                    `client_name` = '$escCName',
+                    `client_address` = '$escCAddr',
+                    `attention` = '$escAttn',
+                    `contact_no` = '$escPhone',
+                    `payment_terms` = '$escPTerms',
+                    `delivery_date` = '$escDeliv',
+                    `quotation_ref` = '$escQRef',
+                    `items_json` = '$escItems',
+                    `notes` = '$escNotes',
+                    `client_signed_by` = '$escCSigBy',
+                    `client_signed_date` = $csDateSql,
+                    `issued_by` = '$escIssBy',
+                    `issued_at` = $issAtSql
+                    WHERE `quotation_id` = $quotationId";
+            } else {
+                $sql = "INSERT INTO `tbl_quotation_jcc`
+                    (`quotation_id`, `jcc_seq_no`, `jcc_no`, `status`, `client_name`, `client_address`, `attention`, `contact_no`, `payment_terms`, `delivery_date`, `quotation_ref`, `items_json`, `notes`, `client_signed_by`, `client_signed_date`, `signed_attachment`, `issued_by`, `issued_at`)
+                    VALUES
+                    ($quotationId, $jccSeqNo, '$escJccNo', '$escStatus', '$escCName', '$escCAddr', '$escAttn', '$escPhone', '$escPTerms', '$escDeliv', '$escQRef', '$escItems', '$escNotes', '$escCSigBy', $csDateSql, '', '$escIssBy', $issAtSql)";
+            }
+
+            if (!mysqli_query($this->db, $sql)) {
+                echo json_encode(["status" => "error", "message" => "Failed to save JCC: " . mysqli_error($this->db)]);
+                return;
+            }
+            $jccId = $existing ? (int)$existing['id'] : (int)mysqli_insert_id($this->db);
+
+            // Log activity on quotation
+            $actArr = $target['activity'] ?? [];
+            if (!is_array($actArr)) $actArr = [];
+            $actAction = $existing ? "updated" : ($status === 'Issued' ? "issued" : "saved as draft");
+            $actArr[] = ["d" => date('Y-m-d'), "u" => $userName, "t" => "JCC {$jccNo} {$actAction} by {$userName}"];
+            $escAct = mysqli_real_escape_string($this->db, json_encode($actArr));
+            @mysqli_query($this->db, "UPDATE `tbl_quotations_v2` SET `activity_json` = '$escAct' WHERE `id` = $quotationId");
+        } else {
+            $list = $this->getJsonJccList();
+            $jccId = $existing ? (int)$existing['id'] : (count($list) + 1);
+            $record = [
+                'id' => $jccId,
+                'quotation_id' => $quotationId,
+                'jcc_seq_no' => $jccSeqNo,
+                'jcc_no' => $jccNo,
+                'status' => $status,
+                'client_name' => $clientName,
+                'client_address' => $clientAddress,
+                'attention' => $attention,
+                'contact_no' => $contactNo,
+                'payment_terms' => $paymentTerms,
+                'delivery_date' => $deliveryDate,
+                'quotation_ref' => $quotationRef,
+                'items' => $items,
+                'notes' => $notes,
+                'client_signed_by' => $clientSignedBy,
+                'client_signed_date' => $clientSignedDate ?: null,
+                'signed_attachment' => $signedAttachment,
+                'issued_by' => $issuedBy,
+                'issued_at' => $issuedAt
+            ];
+            $found = false;
+            foreach ($list as &$item) {
+                if ((int)($item['quotation_id'] ?? 0) === $quotationId) {
+                    $item = $record;
+                    $found = true;
+                    break;
+                }
+            }
+            unset($item);
+            if (!$found) $list[] = $record;
+            $this->saveJsonJccList($list);
+        }
+
+        $saved = [
+            'id' => $jccId,
+            'quotation_id' => $quotationId,
+            'jcc_seq_no' => $jccSeqNo,
+            'jcc_no' => $jccNo,
+            'status' => $status,
+            'client_name' => $clientName,
+            'client_address' => $clientAddress,
+            'attention' => $attention,
+            'contact_no' => $contactNo,
+            'payment_terms' => $paymentTerms,
+            'delivery_date' => $deliveryDate,
+            'quotation_ref' => $quotationRef,
+            'items' => $items,
+            'notes' => $notes,
+            'client_signed_by' => $clientSignedBy,
+            'client_signed_date' => $clientSignedDate ?: null,
+            'signed_attachment' => $signedAttachment,
+            'issued_by' => $issuedBy,
+            'issued_at' => $issuedAt
+        ];
+
+        echo json_encode([
+            "status" => "success",
+            "message" => ($status === 'Issued' ? "JCC {$jccNo} issued successfully." : "JCC {$jccNo} saved."),
+            "jcc" => $saved
+        ]);
+    }
+
+    private function uploadSignedJcc()
+    {
+        $quotationId = (int)$this->getInputParam('quotation_id', $this->getInputParam('id', 0));
+        if ($quotationId <= 0) {
+            echo json_encode(["status" => "error", "message" => "Invalid quotation ID"]);
+            return;
+        }
+
+        $jccMap = $this->getAllJccMap();
+        if (!isset($jccMap[$quotationId])) {
+            echo json_encode(["status" => "error", "message" => "Please issue the JCC first before uploading a signed copy."]);
+            return;
+        }
+
+        $attachmentPath = $jccMap[$quotationId]['signed_attachment'] ?? '';
+        if (!empty($_FILES['signed_jcc_file']['name'])) {
+            $file = $_FILES['signed_jcc_file'];
+            if ($file['error'] === UPLOAD_ERR_OK) {
+                $ext = strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+                $allowed = ['pdf', 'png', 'jpg', 'jpeg', 'gif'];
+                if (!in_array($ext, $allowed)) {
+                    echo json_encode(["status" => "error", "message" => "Invalid file format. Allowed: PDF, PNG, JPG"]);
+                    return;
+                }
+                $uploadDir = __DIR__ . '/../../uploads/quotation_jcc/';
+                if (!is_dir($uploadDir)) {
+                    @mkdir($uploadDir, 0777, true);
+                }
+                $safeName = 'jcc_signed_' . $quotationId . '_' . time() . '.' . $ext;
+                if (move_uploaded_file($file['tmp_name'], $uploadDir . $safeName)) {
+                    $attachmentPath = 'uploads/quotation_jcc/' . $safeName;
+                }
+            }
+        }
+
+        $signedBy = trim((string)$this->getInputParam('client_signed_by', $jccMap[$quotationId]['client_signed_by'] ?? ''));
+        $signedDate = trim((string)$this->getInputParam('client_signed_date', $jccMap[$quotationId]['client_signed_date'] ?? ''));
+        if (strlen($signedDate) > 10) $signedDate = substr($signedDate, 0, 10);
+
+        if ($this->isDbConnected) {
+            $escAtt = mysqli_real_escape_string($this->db, $attachmentPath);
+            $escBy = mysqli_real_escape_string($this->db, $signedBy);
+            $dateSql = $signedDate ? ("'" . mysqli_real_escape_string($this->db, $signedDate) . "'") : "NULL";
+            @mysqli_query($this->db, "UPDATE `tbl_quotation_jcc` SET `signed_attachment` = '$escAtt', `client_signed_by` = '$escBy', `client_signed_date` = $dateSql WHERE `quotation_id` = $quotationId");
+        } else {
+            $list = $this->getJsonJccList();
+            foreach ($list as &$item) {
+                if ((int)($item['quotation_id'] ?? 0) === $quotationId) {
+                    $item['signed_attachment'] = $attachmentPath;
+                    $item['client_signed_by'] = $signedBy;
+                    $item['client_signed_date'] = $signedDate ?: null;
+                    break;
+                }
+            }
+            unset($item);
+            $this->saveJsonJccList($list);
+        }
+
+        echo json_encode([
+            "status" => "success",
+            "message" => "Signed JCC updated successfully.",
+            "signed_attachment" => $attachmentPath,
+            "client_signed_by" => $signedBy,
+            "client_signed_date" => $signedDate
+        ]);
     }
 }
 }
