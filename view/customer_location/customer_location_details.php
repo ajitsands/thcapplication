@@ -75,10 +75,8 @@
 						     	
 								 <div class="col-lg-6 col-md-6 col-sm-12">
                 				<!--	<div class="card-body" >-->
-                					    <span class="form-text text-muted font-weight-bold"><font color="black">Contact Person Number </font>      
-                					   	<input type="text" class="form-control" id="txt_contact_person_number_build" onkeypress="return event.charCode >= 48 && event.charCode <= 57"   placeholder="Contact Person Number">
-    									
-    								 
+                					    <span class="form-text text-muted font-weight-bold"><font color="black">Contact Person Number </font></span>
+                					    <input type="text" class="form-control" id="txt_contact_person_number_build" onkeypress="return (event.charCode >= 48 && event.charCode <= 57) || event.charCode === 43 || event.charCode === 32" placeholder="Contact Person Number">
                 					<!-- </div>-->
 
 							    </div>
@@ -265,7 +263,7 @@
     									</div>
 								        <div class="col-lg-6 col-md-6 col-sm-12" >
 								            <span class="form-text text-muted font-weight-bold" style="color:black;"><font color="black">Contact Person Number</font></span>
-    										<input type="text" class="form-control" id="txt_contact_person_number" placeholder="Contact Person Number" >
+								            <input type="text" class="form-control" id="txt_contact_person_number" onkeypress="return (event.charCode >= 48 && event.charCode <= 57) || event.charCode === 43 || event.charCode === 32" placeholder="Contact Person Number" >
     										
     											
     								

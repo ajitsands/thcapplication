@@ -613,10 +613,7 @@ var v_tbl_for_list_renew_amc = $('#tbl_for_list_renew_amc').DataTable({});
 							$("#txt_total_amc_amount").val(TotalAmc);  
 							var editVatPct = (data.amc_vat_perct !== null && data.amc_vat_perct !== undefined && data.amc_vat_perct !== '') ? data.amc_vat_perct : 0;
 							$("#txt_vat_percentage").val(editVatPct);
-							var editVatAmt = parseFloat(data.amc_vat_amt);
-							if (isNaN(editVatAmt)) {
-							    editVatAmt = TotalAmcNum * ((parseFloat(editVatPct) || 0) / 100);
-							}
+							var editVatAmt = TotalAmcNum * ((parseFloat(editVatPct) || 0) / 100);
 							$("#txt_amc_vat_amount").val(editVatAmt.toFixed(3));
 							$("#txt_total_payable_amount").val((TotalAmcNum + editVatAmt).toFixed(3));
 							$("#txt_amc_description").val(data.amc_description);

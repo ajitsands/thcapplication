@@ -78,6 +78,11 @@ class apartmentController
                     echo "Error: Please select valid Customer, Location, and Facility.";
                     break;
                 }
+                $dupAddRes = mysqli_query($this->varDBConnection, "SELECT customer_location_id FROM tbl_customer_location WHERE customer_id = " . $this->customer_id_customer_location . " AND location_id = " . $this->location_id_customer_location . " AND building_id = " . $this->building_id . " LIMIT 1");
+                if ($dupAddRes && mysqli_num_rows($dupAddRes) > 0) {
+                    echo "Error: This facility is already assigned to the selected customer and location.";
+                    break;
+                }
                 $ok = mysqli_query($this->varDBConnection, $var[1]);
                 if ($ok) {
                     echo mysqli_insert_id($this->varDBConnection);
@@ -92,7 +97,11 @@ class apartmentController
              break;
 
             case 'update_customer_location':
-            //echo $var[3];
+                $dupUpdRes = mysqli_query($this->varDBConnection, "SELECT customer_location_id FROM tbl_customer_location WHERE customer_id = " . $this->customer_id_customer_location . " AND location_id = " . $this->location_id_customer_location . " AND building_id = " . $this->building_id . " AND customer_location_id != " . $this->customer_location_id . " LIMIT 1");
+                if ($dupUpdRes && mysqli_num_rows($dupUpdRes) > 0) {
+                    echo "Unable to update: This facility is already assigned to the selected customer and location.";
+                    break;
+                }
                 $this->varModelObj->ExecuteProcedure($var[3]);
             break;
             
