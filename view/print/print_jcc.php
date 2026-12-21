@@ -122,6 +122,62 @@ function fmtJccDmy($d) {
     return $ts ? date('d/m/Y', $ts) : (string)$d;
 }
 
+if (!function_exists('renderJccFormattedInline')) {
+    function renderJccFormattedInline($str) {
+        if ($str === null || $str === '') return '';
+        $s = htmlspecialchars((string)$str);
+        $s = preg_replace('/&lt;b&gt;/i', '<b>', $s);
+        $s = preg_replace('/&lt;\/b&gt;/i', '</b>', $s);
+        $s = preg_replace('/&lt;strong&gt;/i', '<b>', $s);
+        $s = preg_replace('/&lt;\/strong&gt;/i', '</b>', $s);
+        $s = preg_replace('/&lt;u&gt;/i', '<u>', $s);
+        $s = preg_replace('/&lt;\/u&gt;/i', '</u>', $s);
+        $s = preg_replace('/&lt;i&gt;/i', '<i>', $s);
+        $s = preg_replace('/&lt;\/i&gt;/i', '</i>', $s);
+        $s = preg_replace('/\*\*([^*]+)\*\*/', '<b>$1</b>', $s);
+        $s = preg_replace('/__([^_]+)__/', '<u>$1</u>', $s);
+        return $s;
+    }
+}
+
+if (!function_exists('formatJccDescPdf')) {
+    function formatJccDescPdf($desc) {
+        if ($desc === null || $desc === '') return '';
+        $lines = preg_split('/\r\n|\r|\n/', (string)$desc);
+        $formatted = [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                $formatted[] = '';
+            } elseif (preg_match('/^[\x{2022}\-\*]\s+(.*)$/u', $trimmed, $m)) {
+                $formatted[] = '&nbsp;&nbsp;&bull;&nbsp;' . renderJccFormattedInline($m[1]);
+            } else {
+                $formatted[] = renderJccFormattedInline($line);
+            }
+        }
+        return implode('<br>', $formatted);
+    }
+}
+
+if (!function_exists('formatJccDescHtml')) {
+    function formatJccDescHtml($desc) {
+        if ($desc === null || $desc === '') return '';
+        $lines = preg_split('/\r\n|\r|\n/', (string)$desc);
+        $out = [];
+        foreach ($lines as $line) {
+            $trimmed = trim($line);
+            if ($trimmed === '') {
+                $out[] = '<div style="height:6px;"></div>';
+            } elseif (preg_match('/^[\x{2022}\-\*]\s+(.*)$/u', $trimmed, $m)) {
+                $out[] = '<div style="padding-left:14px;text-indent:-10px;margin:2px 0;">&bull;&nbsp;' . renderJccFormattedInline($m[1]) . '</div>';
+            } else {
+                $out[] = '<div>' . renderJccFormattedInline($line) . '</div>';
+            }
+        }
+        return implode('', $out);
+    }
+}
+
 $jccNo = cleanJccText($jcc['jcc_no'] ?? '');
 $clientName = cleanJccText($jcc['client_name'] ?? '');
 $clientAddress = cleanJccText($jcc['client_address'] ?? '');
@@ -326,7 +382,7 @@ if ($download) {
         foreach ($items as $idx => $it) {
             $bg = ($idx % 2 === 1) ? '#f8fafc' : '#ffffff';
             $qty = htmlspecialchars((string)($it['qty'] ?? '01.'));
-            $desc = nl2br(htmlspecialchars((string)($it['description'] ?? '')));
+            $desc = formatJccDescPdf($it['description'] ?? '');
             $jStatus = htmlspecialchars((string)($it['job_status'] ?? 'Completed'));
             $jDate = htmlspecialchars((string)($it['date'] ?? ''));
             $pValNum = (float)str_replace(',', '', (string)($it['project_value'] ?? 0));
@@ -494,7 +550,7 @@ $badgeImgPath = '../global_assets/images/a.png';
                         <?php foreach ($items as $it): ?>
                             <tr>
                                 <td style="text-align:center;"><?= htmlspecialchars((string)($it['qty'] ?? '01.')) ?></td>
-                                <td><?= nl2br(htmlspecialchars((string)($it['description'] ?? ''))) ?></td>
+                                <td><?= formatJccDescHtml($it['description'] ?? '') ?></td>
                                 <td style="text-align:center;"><?= htmlspecialchars((string)($it['job_status'] ?? 'Completed')) ?></td>
                                 <td style="text-align:center;"><?= htmlspecialchars((string)($it['date'] ?? '')) ?></td>
                                 <td style="text-align:right;"><?= number_format((float)str_replace(',', '', (string)($it['project_value'] ?? 0)), 3, '.', ',') ?></td>
