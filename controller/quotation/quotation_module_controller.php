@@ -3648,7 +3648,10 @@ class QuotationModuleController
             if ($qNo) {
                 $desc = $desc ? "{$desc} (as per qtn {$qNo})" : "Works as per qtn {$qNo}";
             }
-            $val = (float)($q['total_incl_vat'] ?? 0);
+            $vatRate = isset($q['vat_rate']) ? (float)$q['vat_rate'] : 10.0;
+            $val = isset($q['subtotal_excl_vat']) && (float)$q['subtotal_excl_vat'] > 0
+                ? (float)$q['subtotal_excl_vat']
+                : ((float)($q['total_incl_vat'] ?? 0) / (1 + ($vatRate / 100)));
             $jccItems[] = [
                 'qty' => '01.',
                 'description' => $desc ?: 'Completed works as per quotation',
@@ -3675,12 +3678,16 @@ class QuotationModuleController
                 $rowIdx++;
             }
             if (empty($jccItems)) {
+                $vatRateFallback = isset($q['vat_rate']) ? (float)$q['vat_rate'] : 10.0;
+                $valFallback = isset($q['subtotal_excl_vat']) && (float)$q['subtotal_excl_vat'] > 0
+                    ? (float)$q['subtotal_excl_vat']
+                    : ((float)($q['total_incl_vat'] ?? 0) / (1 + ($vatRateFallback / 100)));
                 $jccItems[] = [
                     'qty' => '01.',
                     'description' => trim((string)($q['subject'] ?? '')) ?: "Works as per qtn {$qNo}",
                     'job_status' => 'Completed',
                     'date' => $dateDmy,
-                    'project_value' => number_format((float)($q['total_incl_vat'] ?? 0), 3, '.', '')
+                    'project_value' => number_format($valFallback, 3, '.', '')
                 ];
             }
         }
@@ -3713,6 +3720,59 @@ class QuotationModuleController
         ];
     }
 
+    private function fetchSingleQuotationBasic(int $quotationId): ?array
+    {
+        if (!$this->isDbConnected) {
+            foreach ($this->getJsonQuotations() as $q) {
+                if ((int)$q['id'] === $quotationId) return $q;
+            }
+            return null;
+        }
+        $res = mysqli_query($this->db, "SELECT * FROM tbl_quotations_v2 WHERE id = $quotationId LIMIT 1");
+        if (!$res || !($r = mysqli_fetch_assoc($res))) return null;
+        $terms = json_decode($r['terms_json'] ?? '', true);
+        if (!is_array($terms)) $terms = $this->defaultTerms;
+        $act = json_decode($r['activity_json'] ?? '[]', true);
+        if (!is_array($act)) $act = [];
+        $r['id'] = (int)$r['id'];
+        $r['terms'] = $terms;
+        $r['activity'] = $act;
+        return $r;
+    }
+
+    private function fetchSingleJccRow(int $quotationId): ?array
+    {
+        if (!$this->isDbConnected) {
+            $jccMap = $this->getAllJccMap();
+            return $jccMap[$quotationId] ?? null;
+        }
+        $res = @mysqli_query($this->db, "SELECT * FROM `tbl_quotation_jcc` WHERE `quotation_id` = $quotationId LIMIT 1");
+        if (!$res || !($r = mysqli_fetch_assoc($res))) return null;
+        $items = json_decode($r['items_json'] ?? '[]', true);
+        if (!is_array($items)) $items = [];
+        return [
+            'id' => (int)$r['id'],
+            'quotation_id' => (int)$r['quotation_id'],
+            'jcc_seq_no' => (int)$r['jcc_seq_no'],
+            'jcc_no' => $r['jcc_no'],
+            'status' => $r['status'],
+            'client_name' => $r['client_name'],
+            'client_address' => $r['client_address'],
+            'attention' => $r['attention'],
+            'contact_no' => $r['contact_no'],
+            'payment_terms' => $r['payment_terms'],
+            'delivery_date' => $r['delivery_date'],
+            'quotation_ref' => $r['quotation_ref'],
+            'items' => $items,
+            'notes' => $r['notes'],
+            'client_signed_by' => $r['client_signed_by'],
+            'client_signed_date' => $r['client_signed_date'],
+            'signed_attachment' => $r['signed_attachment'],
+            'issued_by' => $r['issued_by'],
+            'issued_at' => $r['issued_at']
+        ];
+    }
+
     private function getJcc()
     {
         $quotationId = (int)$this->getInputParam('quotation_id', $this->getInputParam('id', 0));
@@ -3721,24 +3781,35 @@ class QuotationModuleController
             return;
         }
 
-        $quotes = $this->fetchQuotationsList();
-        $target = null;
-        foreach ($quotes as $q) {
-            if ((int)$q['id'] === $quotationId) {
-                $target = $q;
-                break;
-            }
-        }
+        $target = $this->fetchSingleQuotationBasic($quotationId);
         if (!$target) {
             echo json_encode(["status" => "error", "message" => "Quotation not found"]);
             return;
         }
 
-        $jccMap = $this->getAllJccMap();
-        if (isset($jccMap[$quotationId])) {
-            $jcc = $jccMap[$quotationId];
+        $existingJcc = $this->fetchSingleJccRow($quotationId);
+        if ($existingJcc) {
+            $jcc = $existingJcc;
             $jcc['is_new'] = false;
         } else {
+            if ($this->isDbConnected) {
+                $items = [];
+                $iRes = @mysqli_query($this->db, "SELECT item_id, description, quantity, unit, unit_price, total_price, merge_with_prev FROM tbl_quotation_items_v2 WHERE quotation_id = $quotationId ORDER BY sort_order ASC, item_id ASC");
+                if ($iRes) {
+                    while ($it = mysqli_fetch_assoc($iRes)) {
+                        $items[] = [
+                            "item_id" => (int)$it['item_id'],
+                            "description" => $it['description'],
+                            "quantity" => (float)$it['quantity'],
+                            "unit" => $it['unit'],
+                            "unit_price" => (float)$it['unit_price'],
+                            "total_price" => (float)$it['total_price'],
+                            "merge_with_prev" => (int)($it['merge_with_prev'] ?? 0)
+                        ];
+                    }
+                }
+                $target['items'] = $items;
+            }
             $jcc = $this->buildDefaultJccFromQuote($target);
         }
 
@@ -3758,14 +3829,7 @@ class QuotationModuleController
             return;
         }
 
-        $quotes = $this->fetchQuotationsList();
-        $target = null;
-        foreach ($quotes as $q) {
-            if ((int)$q['id'] === $quotationId) {
-                $target = $q;
-                break;
-            }
-        }
+        $target = $this->fetchSingleQuotationBasic($quotationId);
         if (!$target) {
             echo json_encode(["status" => "error", "message" => "Quotation not found"]);
             return;
@@ -3779,8 +3843,7 @@ class QuotationModuleController
         $userName = $curUser['name'];
         $userCode = $target['user_code'] ?? $curUser['code'];
 
-        $jccMap = $this->getAllJccMap();
-        $existing = $jccMap[$quotationId] ?? null;
+        $existing = $this->fetchSingleJccRow($quotationId);
 
         $statusInput = trim((string)$this->getInputParam('status', 'Issued'));
         $status = ($statusInput === 'Draft') ? 'Draft' : 'Issued';
@@ -3967,13 +4030,13 @@ class QuotationModuleController
             return;
         }
 
-        $jccMap = $this->getAllJccMap();
-        if (!isset($jccMap[$quotationId])) {
+        $existingJcc = $this->fetchSingleJccRow($quotationId);
+        if (!$existingJcc) {
             echo json_encode(["status" => "error", "message" => "Please issue the JCC first before uploading a signed copy."]);
             return;
         }
 
-        $attachmentPath = $jccMap[$quotationId]['signed_attachment'] ?? '';
+        $attachmentPath = $existingJcc['signed_attachment'] ?? '';
         if (!empty($_FILES['signed_jcc_file']['name'])) {
             $file = $_FILES['signed_jcc_file'];
             if ($file['error'] === UPLOAD_ERR_OK) {
@@ -3994,8 +4057,8 @@ class QuotationModuleController
             }
         }
 
-        $signedBy = trim((string)$this->getInputParam('client_signed_by', $jccMap[$quotationId]['client_signed_by'] ?? ''));
-        $signedDate = trim((string)$this->getInputParam('client_signed_date', $jccMap[$quotationId]['client_signed_date'] ?? ''));
+        $signedBy = trim((string)$this->getInputParam('client_signed_by', $existingJcc['client_signed_by'] ?? ''));
+        $signedDate = trim((string)$this->getInputParam('client_signed_date', $existingJcc['client_signed_date'] ?? ''));
         if (strlen($signedDate) > 10) $signedDate = substr($signedDate, 0, 10);
 
         if ($this->isDbConnected) {

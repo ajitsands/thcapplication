@@ -5666,16 +5666,14 @@
             if (res && res.status === "success") {
                 toast(res.message || "JCC issued successfully!");
                 hideModal("#modal_quote_jcc");
+                const idx = Q.findIndex(x => x.id == quoteId);
+                if (idx !== -1 && res.jcc) {
+                    Q[idx].jcc = res.jcc;
+                }
+                vq(quoteId);
                 if (downloadAfter) {
                     window.open(`print/print_jcc.php?quotation_id=${encodeURIComponent(quoteId)}`, "_blank");
                 }
-                apiCall("get_quotation", { id: quoteId }, "GET").then(fresh => {
-                    if (fresh && fresh.quotation) {
-                        const idx = Q.findIndex(x => x.id == quoteId);
-                        if (idx !== -1) Q[idx] = fresh.quotation;
-                        vq(quoteId);
-                    }
-                });
             } else {
                 toast((res && res.message) || "Failed to issue JCC");
             }

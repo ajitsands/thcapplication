@@ -64,6 +64,12 @@ try {
             $jcc['items'] = json_decode($row['items_json'] ?? '[]', true);
             if (!is_array($jcc['items'])) $jcc['items'] = [];
             $quotationId = (int)$row['quotation_id'];
+            if ($quotationId > 0) {
+                $qRes = @mysqli_query($db, "SELECT `vat_rate` FROM `tbl_quotations_v2` WHERE `id` = {$quotationId} LIMIT 1");
+                if ($qRes && ($qRow = mysqli_fetch_assoc($qRes))) {
+                    $quote = $qRow;
+                }
+            }
         }
     }
 } catch (\Throwable $e) {}
@@ -128,6 +134,15 @@ $items = is_array($jcc['items'] ?? null) ? $jcc['items'] : [];
 $notes = cleanJccText($jcc['notes'] ?? '');
 $clientSignedBy = cleanJccText($jcc['client_signed_by'] ?? '');
 $clientSignedDate = !empty($jcc['client_signed_date']) ? fmtJccDmy($jcc['client_signed_date']) : '';
+
+$jccVatRate = (is_array($quote) && isset($quote['vat_rate'])) ? (float)$quote['vat_rate'] : 10.0;
+$jccVatLabel = rtrim(rtrim(number_format($jccVatRate, 2, '.', ''), '0'), '.');
+$jccSubtotalExclVat = 0.0;
+foreach ($items as $itSum) {
+    $jccSubtotalExclVat += (float)str_replace(',', '', (string)($itSum['project_value'] ?? 0));
+}
+$jccVatAmount = round($jccSubtotalExclVat * ($jccVatRate / 100), 3);
+$jccTotalInclVat = $jccSubtotalExclVat + $jccVatAmount;
 
 $safeFileRef = preg_replace('/[^A-Za-z0-9_-]+/', '_', $jccNo ?: ('JCC_' . $quotationId));
 $pdfFilename = $safeFileRef . '.pdf';
@@ -302,7 +317,7 @@ if ($download) {
         . '<td width="46%" align="left">Description of Work</td>'
         . '<td width="14%" align="center">Job Status</td>'
         . '<td width="14%" align="center">Date</td>'
-        . '<td width="16%" align="right">Project Value</td>'
+        . '<td width="16%" align="right">Project Value (BD)<br><span style="font-size:7pt;font-weight:normal;">Excl. VAT</span></td>'
         . '</tr>';
 
     if (empty($items)) {
@@ -325,6 +340,18 @@ if ($download) {
                 . '<td width="16%" align="right" valign="top">' . $pVal . '</td>'
                 . '</tr>';
         }
+        $html .= '<tr style="background-color:#f1f5f9;">'
+            . '<td colspan="4" align="right"><b>Amount Excl. VAT (BD)</b></td>'
+            . '<td width="16%" align="right"><b>' . number_format($jccSubtotalExclVat, 3, '.', ',') . '</b></td>'
+            . '</tr>'
+            . '<tr style="background-color:#f8fafc;">'
+            . '<td colspan="4" align="right"><b>VAT ' . htmlspecialchars($jccVatLabel) . '% (BD)</b></td>'
+            . '<td width="16%" align="right"><b>' . number_format($jccVatAmount, 3, '.', ',') . '</b></td>'
+            . '</tr>'
+            . '<tr style="background-color:#e2e8f0;">'
+            . '<td colspan="4" align="right"><b>Total Incl. VAT (BD)</b></td>'
+            . '<td width="16%" align="right"><b>' . number_format($jccTotalInclVat, 3, '.', ',') . '</b></td>'
+            . '</tr>';
     }
     $html .= '</table>';
 
@@ -457,7 +484,7 @@ $badgeImgPath = '../global_assets/images/a.png';
                         <th style="width:47%;text-align:left;">Description of Work</th>
                         <th style="width:14%;text-align:center;">Job Status</th>
                         <th style="width:14%;text-align:center;">Date</th>
-                        <th style="width:16%;text-align:right;">Project Value</th>
+                        <th style="width:16%;text-align:right;">Project Value (BD)<br><span style="font-size:10px;font-weight:normal;">Excl. VAT</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -473,6 +500,18 @@ $badgeImgPath = '../global_assets/images/a.png';
                                 <td style="text-align:right;"><?= number_format((float)str_replace(',', '', (string)($it['project_value'] ?? 0)), 3, '.', ',') ?></td>
                             </tr>
                         <?php endforeach; ?>
+                        <tr style="background:#f1f5f9;">
+                            <td colspan="4" style="text-align:right;"><b>Amount Excl. VAT (BD)</b></td>
+                            <td style="text-align:right;"><b><?= number_format($jccSubtotalExclVat, 3, '.', ',') ?></b></td>
+                        </tr>
+                        <tr style="background:#f8fafc;">
+                            <td colspan="4" style="text-align:right;"><b>VAT <?= htmlspecialchars($jccVatLabel) ?>% (BD)</b></td>
+                            <td style="text-align:right;"><b><?= number_format($jccVatAmount, 3, '.', ',') ?></b></td>
+                        </tr>
+                        <tr style="background:#e2e8f0;">
+                            <td colspan="4" style="text-align:right;"><b>Total Incl. VAT (BD)</b></td>
+                            <td style="text-align:right;"><b><?= number_format($jccTotalInclVat, 3, '.', ',') ?></b></td>
+                        </tr>
                     <?php endif; ?>
                 </tbody>
             </table>
